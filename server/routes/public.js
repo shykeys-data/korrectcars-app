@@ -277,6 +277,10 @@ async function carDetail(slug) {
   let car = await one("SELECT * FROM cars WHERE slug = ? AND status IN ('available','reserved','sold')", [String(slug)]);
   let moved = false;
   if (!car) { car = await one("SELECT * FROM cars WHERE old_slug = ? AND status IN ('available','reserved','sold')", [String(slug)]); moved = !!car; } // old web address
+  if (!car) { // any earlier address (car_slug_history, Dec 2026: addresses now end with the stock number, e.g. -kc104)
+    const h = await one('SELECT car_id FROM car_slug_history WHERE slug = ?', [String(slug)]).catch(() => null);
+    if (h) { car = await one("SELECT * FROM cars WHERE id = ? AND status IN ('available','reserved','sold')", [h.car_id]); moved = !!car; }
+  }
   if (!car) return null;
   const similar = await q(`SELECT id, slug, title, make, model, body, year, price, old_price, mileage, photos, status${SELLER} FROM cars
     WHERE id <> ? AND status = 'available' AND (body = ? OR make = ?) ORDER BY ABS(price - ?) LIMIT 3`, [car.id, car.body, car.make, car.price]);
@@ -294,7 +298,8 @@ async function carDetail(slug) {
 }
 // WhatsApp from a car card: opens a chat with the car's seller (their own number, or Korrect Cars' for our stock)
 r.get('/wa/:slug', async (req, res) => {
-  const car = await one("SELECT id, dealer_id FROM cars WHERE slug = ? AND status IN ('available','reserved')", [String(req.params.slug)]);
+  let car = await one("SELECT id, dealer_id FROM cars WHERE slug = ? AND status IN ('available','reserved')", [String(req.params.slug)]);
+  if (!car) { const h = await one('SELECT car_id FROM car_slug_history WHERE slug = ?', [String(req.params.slug)]).catch(() => null); if (h) car = await one("SELECT id, dealer_id FROM cars WHERE id = ? AND status IN ('available','reserved')", [h.car_id]); }
   const d = car && car.dealer_id ? await one('SELECT id, whatsapp, phone FROM dealers WHERE id = ?', [car.dealer_id]) : null;
   const st = require('../lib/settings').current();
   const num = String((d && d.id !== 1 && (d.whatsapp || d.phone)) || st.whatsapp || config.whatsapp).replace(/\D/g, '').replace(/^0/, '234');

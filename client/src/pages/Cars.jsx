@@ -70,7 +70,8 @@ export function Inventory({ makeSlug, modelSlug, category }) {
   const subject = f.model ? `${f.make} ${f.model}` : f.make;
   const place = f.lga ? `${f.lga}, ${f.state}` : f.state || 'Nigeria';
   const heading = category ? (subject ? `${subject}: ${category.h1.replace(/ in Nigeria$/, '')}` : category.h1) : subject ? `${subject} for sale in ${place}` : `Cars for sale in ${place}`;
-  useTitle(category ? `${category.h1} — Prices & Pay Small Small | Korrect Cars` : subject ? `${subject} for Sale in Nigeria — Prices & Pay Small Small | Korrect Cars` : 'Cars for Sale in Nigeria — Tokunbo & Foreign Used | Korrect Cars');
+  // The browser title says the same as the H1, place included (a Lagos filter must not leave "Nigeria" in the title)
+  useTitle(category ? `${subject ? `${subject}: ` : ''}${category.h1} — Prices & Pay Small Small | Korrect Cars` : subject ? `${subject} for Sale in ${place} — Prices & Pay Small Small | Korrect Cars` : `Cars for Sale in ${place} — Tokunbo & Foreign Used | Korrect Cars`);
   // Category links with live counts (only categories that have cars)
   const catCount = (c) => [c, all.filter((x) => x.status === 'available' && c.test(x)).length];
   const catLinks = categoryPages().filter((c) => !c.budget).map(catCount).filter(([, n]) => n > 0);

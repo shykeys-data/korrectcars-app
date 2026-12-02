@@ -37,7 +37,7 @@ test('first start applies the dealer change and moves every car to Korrect Cars'
   const log = await startStop();
   assert.match(log, /Database change 001_dealers/);
   const db = sqlite();
-  assert.deepStrictEqual(db.prepare('SELECT id FROM schema_migrations').all().map((r) => r.id), ['001_dealers', '002_dealer_signup', '003_vehicle_ids', '004_car_moves', '005_cac_per_type', '006_car_views', '007_seller_kinds', '008_seller_leads', '009_boosts', '010_whatsapp_format', '011_contact_number', '012_saved_car_alerts', '013_car_data_fixes', '014_buyer_insights', '015_dealer_reports', '016_car_location']);
+  assert.deepStrictEqual(db.prepare('SELECT id FROM schema_migrations').all().map((r) => r.id), ['001_dealers', '002_dealer_signup', '003_vehicle_ids', '004_car_moves', '005_cac_per_type', '006_car_views', '007_seller_kinds', '008_seller_leads', '009_boosts', '010_whatsapp_format', '011_contact_number', '012_saved_car_alerts', '013_car_data_fixes', '014_buyer_insights', '015_dealer_reports', '016_car_location', '017_car_stock_ids']);
   const kc = db.prepare('SELECT * FROM dealers WHERE id = 1').get();
   assert.strictEqual(kc.business_name, 'Korrect Cars');
   assert.strictEqual(kc.status, 'approved');
@@ -51,7 +51,7 @@ test('a restart runs no change twice and keeps one Korrect Cars row', async () =
   const log = await startStop();
   assert.doesNotMatch(log, /Database change 001_dealers/);
   const db = sqlite();
-  assert.strictEqual(db.prepare('SELECT COUNT(*) AS n FROM schema_migrations').get().n, 16);
+  assert.strictEqual(db.prepare('SELECT COUNT(*) AS n FROM schema_migrations').get().n, 17);
   assert.strictEqual(db.prepare('SELECT COUNT(*) AS n FROM dealers').get().n, 1);
   db.close();
 });
@@ -98,4 +98,29 @@ test('013 reads a missing year from the VIN and marks empty mileage "To be confi
   await m.up({ q: async (sql, params) => { calls.push([sql, params]); return /^SELECT/.test(sql) ? rows.cars : []; } });
   assert.deepStrictEqual(calls[1][1], [2016, '2016 Lexus NX 200t', 7]);
   assert.match(calls[2][0], /To be confirmed/);
+});
+
+// Stock numbers in car addresses (Dec 2026): every car gets -kc<id>, every old address is kept for a 301
+test('017: car addresses end with the stock number and every old address is kept', async () => {
+  const m = require('../server/migrations/017_car_stock_ids');
+  assert.strictEqual(m.baseOf({ id: 7, slug: '2015-toyota-corolla-a1b2c3', dealer_id: 3 }), '2015-toyota-corolla', 'partner random ending dropped');
+  assert.strictEqual(m.baseOf({ id: 8, slug: '2016-lexus-es-350-mkd3x9q2', dealer_id: 1 }), '2016-lexus-es-350', 'staff duplicate time code dropped');
+  assert.strictEqual(m.baseOf({ id: 9, slug: '2012-toyota-camry-xle-9', dealer_id: 1 }), '2012-toyota-camry-xle', 'rename tool "-id" dropped');
+  assert.strictEqual(m.baseOf({ id: 10, slug: '2019-mercedes-benz-c-300', dealer_id: 1 }), '2019-mercedes-benz-c-300', 'model numbers kept');
+  const cars = [{ id: 104, slug: '2012-toyota-sienna-xle', dealer_id: 1, old_slug: '2012-toyota-sienna-xle-bf' }, { id: 105, slug: 'x-kc105', dealer_id: 1, old_slug: null }];
+  const hist = new Map();
+  const q = async (sql, p = []) => {
+    if (/^SELECT id, slug/.test(sql)) return cars;
+    if (/^SELECT slug FROM car_slug_history/.test(sql)) return hist.has(p[0]) ? [{ slug: p[0] }] : [];
+    if (/^INSERT INTO car_slug_history/.test(sql)) { hist.set(p[0], p[1]); return []; }
+    if (/^UPDATE cars SET slug/.test(sql)) { cars.find((c) => c.id === p[1]).slug = p[0]; return []; }
+    return [];
+  };
+  await m.up({ q, t: { S: () => 'TEXT', FK: 'INTEGER', TS: 'TEXT', TAIL: '' }, hasColumn: async () => true });
+  assert.strictEqual(cars[0].slug, '2012-toyota-sienna-xle-kc104');
+  assert.strictEqual(cars[1].slug, 'x-kc105', 'an address that already has its stock number is left alone');
+  assert.deepStrictEqual([...hist.entries()].sort(), [['2012-toyota-sienna-xle', 104], ['2012-toyota-sienna-xle-bf', 104]]);
+  const { stockSlug } = require('../server/lib/car-slug');
+  assert.strictEqual(stockSlug('2012 Toyota Sienna XLE', 104), '2012-toyota-sienna-xle-kc104');
+  assert.strictEqual(stockSlug('2012-toyota-sienna-xle-kc99', 104), '2012-toyota-sienna-xle-kc104', 'never two stock numbers');
 });

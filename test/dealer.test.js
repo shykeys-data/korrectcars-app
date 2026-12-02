@@ -218,6 +218,7 @@ test('a waiting dealer\'s car is saved but stays off the site until approval', a
   const r = await call('POST', '/api/dealer/cars', { cookie: ade.cookie, form: carForm(makeVin(1)) });
   assert.strictEqual(r.status, 201, JSON.stringify(r.json));
   assert.strictEqual(r.json.car.status, 'pending');
+  assert.match(r.json.car.slug, new RegExp(`-kc${r.json.car.id}$`));
   const pub = await call('GET', '/api/cars');
   assert.ok(!pub.json.cars.some((c) => c.id === r.json.car.id));
   assert.strictEqual((await call('GET', '/api/cars/' + r.json.car.slug)).status, 404, 'not even by its web address');
@@ -304,6 +305,12 @@ test('a car for sale needs its mileage, and a price or "Call for price"; such ca
   const card = (await call('GET', '/api/cars')).json.cars.find((c) => c.slug === r.json.car.slug);
   assert.deepStrictEqual([card.seller_whatsapp, card.seller_phone, card.seller_contact], [undefined, undefined, 1], 'no dealer number in lists');
   const go = await fetch(`${B}/api/wa/${r.json.car.slug}?text=Hi`, { redirect: 'manual', headers: { 'x-forwarded-for': '10.9.9.9' } });
+  // An earlier address of this car (car_slug_history) sends buyers and Google to the current one
+  { const d = sqlite(); d.prepare('INSERT INTO car_slug_history (slug, car_id) VALUES (?, ?)').run('old-address-of-this-car', r.json.car.id); d.close(); }
+  const moved = await fetch(`${B}/cars/old-address-of-this-car`, { redirect: 'manual' });
+  assert.strictEqual(moved.status, 301);
+  assert.strictEqual(new URL(moved.headers.get('location'), B).pathname, `/cars/${r.json.car.slug}`);
+  assert.strictEqual((await call('GET', '/api/cars/old-address-of-this-car')).json.movedTo, r.json.car.slug);
   assert.strictEqual(go.status, 302);
   assert.match(go.headers.get('location'), /^https:\/\/wa\.me\/2348031234567\?text=Hi$/, "the card's WhatsApp opens the dealer's own chat");
   assert.doesNotMatch(html, /"Offer","price":0/, 'no ₦0 offer for search engines');

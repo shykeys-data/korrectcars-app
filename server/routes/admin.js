@@ -74,12 +74,14 @@ r.post('/cars', carTeam, memory.array('photos', MAX_PHOTOS), validate('car'), as
   // Every VIN goes through the register: one live listing per car, across Korrect Cars and partner dealers
   let ref = null;
   if (v.vin) { const reg = await registry.refFor(v.vin); ref = reg.ref; v.vin = reg.v.value; }
-  let slug = slugify(require('../lib/titles').publicTitle(req.valid.title)); // web address without staff codes
-  if (await one('SELECT id FROM cars WHERE slug = ?', [slug])) slug += '-' + Date.now().toString(36);
-  const photos = (/** @type {any[]} */ (req.files || [])).map((f, i) => save(f, { folder: 'cars', name: `${slug}-lagos-${i + 1}` })); // e.g. 2016-lexus-es-350-lagos-1-3fa9c1.jpg
+  const carSlug = require('../lib/car-slug');
+  const base = slugify(require('../lib/titles').publicTitle(req.valid.title)); // photo names without staff codes
+  const slug = carSlug.tempSlug(); // replaced below by the stock-number address, e.g. 2016-lexus-es-350-kc104
+  const photos = (/** @type {any[]} */ (req.files || [])).map((f, i) => save(f, { folder: 'cars', name: `${base}-lagos-${i + 1}` })); // e.g. 2016-lexus-es-350-lagos-1-3fa9c1.jpg
   const cols = Object.keys(v);
   const ins = await registry.guarded(ref, 1, () => q(`INSERT INTO cars (slug, photos, vehicle_id_ref, created_by, ${cols.join(', ')}) VALUES (?, ?, ?, ?, ${cols.map(() => '?').join(', ')})`, [slug, J(photos), ref, req.user.id, ...cols.map((c) => v[c])]))
     .catch((e) => { discard(photos); throw e; });
+  await carSlug.assign(q, ins.insertId, req.valid.title);
   await audit(req, 'Added car', v.title);
   const added = await one('SELECT * FROM cars WHERE id = ?', [ins.insertId]);
   seo.notify(seo.carPaths(added)); // tell Bing & co. straight away (does not slow the save)

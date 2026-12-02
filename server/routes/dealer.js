@@ -421,7 +421,7 @@ r.post('/cars', requireDealer, limiter(60, 60, 'Too many cars added in an hour. 
   const photos = (filesOf(req).photos) || [];
   if (v.status !== 'hidden' && !photos.length) return res.status(400).json({ error: 'Add at least one photo of the car.', field: 'photos' });
   const vp = filesOf(req).vinPhoto && filesOf(req).vinPhoto[0];
-  const slug = `${slugify(v.title)}-${crypto.randomBytes(3).toString('hex')}`; // random end: two saves never fight over a web address
+  const slug = require('../lib/car-slug').tempSlug(); // replaced below by the stock-number address, e.g. 2015-toyota-corolla-kc212
   const urls = photos.map((f, i) => save(f, { folder: 'cars', name: `${slugify(v.title)}-${i + 1}` }));
   const vinPhoto = vp ? save(vp, { privateFile: true }) : null;
   const cols = Object.keys(v);
@@ -430,6 +430,7 @@ r.post('/cars', requireDealer, limiter(60, 60, 'Too many cars added in an hour. 
     ins = await registry.guarded(reg.ref, req.dealer.id, () => q(`INSERT INTO cars (slug, photos, dealer_id, vehicle_id_ref, vin_photo, created_by, ${cols.join(', ')})
       VALUES (?, ?, ?, ?, ?, ?, ${cols.map(() => '?').join(', ')})`, [slug, J(urls), req.dealer.id, reg.ref, vinPhoto, req.user.id, ...cols.map((c) => v[c])]));
   } catch (e) { discard([...urls, vinPhoto]); throw e; }
+  await require('../lib/car-slug').assign(q, ins.insertId, v.title);
   fingerprint(ins.insertId, urls, photos).catch(() => {});
   if (v.status === 'pending' && isPersonal(req.dealer)) mail.send({ to: config.email, ...mail.templates.staffCarToCheck(req.dealer.business_name, v.title) }).catch((e) => console.error('Staff email failed:', e.message));
   if (v.status === 'available') {
