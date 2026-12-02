@@ -779,6 +779,14 @@ test('settings form: Partner dealers and Swap load as on/off, and saving the for
   assert.strictEqual(saved.status, 200, JSON.stringify(saved.json));
   const after = (await call('GET', '/api/admin/settings', { cookie: admin })).json.values;
   assert.deepStrictEqual([after.marketplace, after.swap], ['on', 'on'], 'saving the page does not switch them off');
+
+  // Pay Small Small calculator minimum (Dec 2026): ₦7,000,000 unless staff change it; "8,000,000" with commas saves
+  assert.strictEqual((await call('GET', '/api/config')).json.bnpl.minPrice, 7000000);
+  assert.strictEqual((await call('PUT', '/api/admin/settings', { cookie: admin, body: { bnplMinPrice: '8,000,000' } })).status, 200);
+  assert.strictEqual((await call('GET', '/api/config')).json.bnpl.minPrice, 8000000);
+  assert.strictEqual((await call('PUT', '/api/admin/settings', { cookie: admin, body: { bnplMinPrice: '-5' } })).status, 400, 'no negative minimum');
+  assert.strictEqual((await call('PUT', '/api/admin/settings', { cookie: admin, body: { bnplMinPrice: '7000000' } })).status, 200);
+  assert.strictEqual((await call('GET', '/api/config')).json.bnpl.minPrice, 7000000);
 });
 
 // ---------- Saved-car alerts (Nov 2026): price drop, sold (with similar cars), new photos; no repeats; switch off ----------

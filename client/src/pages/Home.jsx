@@ -1,7 +1,7 @@
 // Home page: the banner with the search box, trust tiles, "Shop by budget" links and the category rows
 // (buildRows uses server/lib/categories.js; a row shows only with MIN_HOME cars and a car appears in at most 2 rows).
 import React, { useState, useMemo } from 'react';
-import { Link, useRouter, useApi, useApp, useTitle, naira, priced, date, waLink, slugify, rs, srcset, ContactUs, useLocalList, track } from '../lib/core.jsx';
+import { Link, useRouter, useApi, useApp, useTitle, naira, priced, bnplMinPrice, date, waLink, slugify, rs, srcset, ContactUs, useLocalList, track } from '../lib/core.jsx';
 import { CarCard, BnplCalc } from '../components/Bits.jsx';
 import { CATEGORIES, MIN_HOME, budgets } from '../../../server/lib/categories.js';
 import { recommended, newestFirst } from '../lib/rank.js';
@@ -73,8 +73,9 @@ export default function Home() {
   const all = everything.filter((c) => c.status === 'available');
   const rows = useMemo(() => buildRows(everything), [everything]);
   const budgetLinks = budgets().map((c) => [c, all.filter(c.test).length]).filter(([, n]) => n > 0);
-  // Calculator: every car in stock, cheapest first
-  const cars = useMemo(() => priced(all).sort((a, b) => a.price - b.price), [everything]); // eslint-disable-line react-hooks/exhaustive-deps
+  // Calculator: cars in stock from the calculator minimum up (₦7m by default, staff setting), cheapest first
+  const minCalc = bnplMinPrice(cfg);
+  const cars = useMemo(() => priced(all).filter((c) => Number(c.price) >= minCalc).sort((a, b) => a.price - b.price), [everything, minCalc]); // eslint-disable-line react-hooks/exhaustive-deps
   const makes = [...new Set(all.map((c) => c.make))].sort();
   const models = [...new Set(all.filter((c) => !s.make || c.make === s.make).map((c) => c.model))].sort();
   const years = [...new Set(all.map((c) => Number(c.year)).filter(Boolean))].sort((a, b) => b - a);
@@ -86,7 +87,8 @@ export default function Home() {
   const lgas = [...new Set(all.filter((c) => c.state === s.state).map((c) => c.lga).filter(Boolean))].sort();
   // When make or model changes, pick the body type automatically if there is only one, and drop one that no longer fits
   const pick = (mk, md) => { const b = bodiesFor(mk, md); return md && b.length === 1 ? b[0] : (b.includes(s.body) && !autoBody ? s.body : ''); };
-  const [calcIdx, setCalcIdx] = useState(0);
+  const [calcPick, setCalcIdx] = useState(0);
+  const calcIdx = cars.length && calcPick < cars.length ? calcPick : -1; // no car at or above the minimum: typed price only
   const [customPrice, setCustomPrice] = useState(10000000);
   const calcPrice = calcIdx === -1 ? customPrice : (cars[calcIdx] ? Number(cars[calcIdx].price) : customPrice);
 

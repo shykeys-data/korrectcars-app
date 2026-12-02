@@ -76,6 +76,8 @@ export function bnpl(price, depositPct, months, cfg, condition) {
 // The headline estimate shown on car cards, car pages and in search results: minimum deposit over 24 months
 // (the server's render.js and llms.txt use the same rule through bnplPlan, so every page shows the same figure)
 export const bnplFrom = (price, cfg) => bnpl(price, 0, 24, cfg);
+// Lowest car price the Pay Small Small calculator takes (staff setting, default ₦7,000,000)
+export const bnplMinPrice = (cfg) => { const n = Number(cfg && cfg.bnpl && cfg.bnpl.minPrice); return Number.isFinite(n) && n >= 0 ? n : 7000000; };
 
 // ---------- Router (history API) ----------
 const RouterCtx = createContext({ path: '/', query: new URLSearchParams(), go: () => {} });

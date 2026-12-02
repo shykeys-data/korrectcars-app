@@ -1,6 +1,6 @@
 // Pay Small Small page: how instalments work through our credit partners, the estimate calculator and FAQs.
 import React, { useState } from 'react';
-import { Link, useRouter, useApi, useApp, useTitle, naira, waLink, bnpl, bnplMax, isNewCar, api, ContactUs } from '../lib/core.jsx';
+import { Link, useRouter, useApi, useApp, useTitle, naira, waLink, bnpl, bnplMax, bnplMinPrice, isNewCar, api, ContactUs } from '../lib/core.jsx';
 
 
 // The FAQ quotes the live estimate settings (Settings > Pay Small Small), so the words always match the figures
@@ -23,7 +23,11 @@ export function PaySmallSmall() {
   const names = String((cfg && cfg.bankPartner) || '').split(',').map((x) => x.trim()).filter(Boolean);
   const partner = names.length ? `our credit partners (${names.join(', ')})` : 'our credit partners';
   const list = useApi('/cars?limit=all');
-  const cars = ((list.data && list.data.cars) || []).filter((c) => c.status === 'available');
+  // The car list starts at the calculator minimum (₦7m by default, staff setting). A car the buyer came from
+  // (?car= from its own page) stays in the list even if it is cheaper: car pages are not limited.
+  const minPrice = bnplMinPrice(cfg);
+  const fromCar = query.get('car') || '';
+  const cars = ((list.data && list.data.cars) || []).filter((c) => c.status === 'available' && (Number(c.price) >= minPrice || c.slug === fromCar));
   const [slug, setSlug] = useState(query.get('car') || '');
   const [custom, setCustom] = useState(Number(query.get('price')) || 10000000);
   const [pct, setPct] = useState(Math.max(b.minDeposit, Number(query.get('deposit')) || b.minDeposit));
@@ -37,9 +41,10 @@ export function PaySmallSmall() {
   const cond = car ? car.car_condition : (brandNew ? 'Brand New' : 'Used');
   const maxMo = bnplMax(cfg, cond);
   const plan = bnpl(price, pct, months, cfg, cond);
+  const tooLow = !car && Number(price || 0) < minPrice; // typed-in price under the calculator minimum
   const set = (k) => (e) => setD({ ...d, [k]: e.target.type === 'checkbox' ? e.target.checked : e.target.value });
   const detailsOk = d.name.trim().length >= 2 && /^\+?[0-9 ()-]{7,20}$/.test(d.phone.trim());
-  const next = () => { setErr(''); if (step === 2 && !detailsOk) { setErr('Enter your name and a valid phone number to continue.'); return; } setStep(step + 1); };
+  const next = () => { setErr(''); if (step === 1 && tooLow) { setErr(`Pay Small Small starts from ${naira(minPrice)}. Enter a car price of ${naira(minPrice)} or more.`); return; } if (step === 2 && !detailsOk) { setErr('Enter your name and a valid phone number to continue.'); return; } setStep(step + 1); };
   const send = async () => {
     if (!d.consent) { setErr('Tick the box to agree before you send.'); return; }
     setErr(''); setBusy(true);
@@ -88,14 +93,16 @@ export function PaySmallSmall() {
                 {cars.map((c) => <option key={c.id} value={c.slug}>{c.title} — {naira(c.price)}</option>)}
               </select>
             </div>
-            {!car && <div className="field"><label className="f" htmlFor="pss-price">Car price</label><input id="pss-price" className="input" inputMode="numeric" value={custom ? custom.toLocaleString('en-NG') : ''} onChange={(e) => setCustom(Number(e.target.value.replace(/[^0-9]/g, '')) || 0)} /></div>}
+            {!car && <div className="field"><label className="f" htmlFor="pss-price">Car price</label><input id="pss-price" className="input" inputMode="numeric" value={custom ? custom.toLocaleString('en-NG') : ''} aria-describedby="pss-price-hint" aria-invalid={tooLow || undefined} onChange={(e) => setCustom(Number(e.target.value.replace(/[^0-9]/g, '')) || 0)} />{minPrice > 0 && <div id="pss-price-hint" className={tooLow ? 'hint err-text' : 'hint'}>{tooLow ? `Pay Small Small starts from ${naira(minPrice)}. Enter ${naira(minPrice)} or more.` : `From ${naira(minPrice)}.`}</div>}</div>}
             <div className="field"><div className="f">Deposit you can pay <span className="muted small">(estimate)</span></div><div className="pills">{[0, 10, 20, 30].map((x) => b.minDeposit + x).filter((v) => v <= 90).map((v) => <button key={v} type="button" className={'pill' + (pct === v ? ' on' : '')} onClick={() => setPct(v)}>{v}%</button>)}</div></div>
             {!car && <div className="field"><div className="f">The car is</div><div className="pills" role="group" aria-label="Car condition">
               <button type="button" className={'pill' + (!brandNew ? ' on' : '')} aria-pressed={!brandNew} onClick={() => setBrandNew(false)}>Used (tokunbo or Nigerian used)</button>
               <button type="button" className={'pill' + (brandNew ? ' on' : '')} aria-pressed={brandNew} onClick={() => setBrandNew(true)}>Brand new</button></div></div>}
             <div className="field"><div className="f">Months <span className="muted small">({isNewCar(cond) ? `brand-new car: up to ${maxMo}` : `used car: up to ${maxMo}`})</span></div><div className="pills">{[6, 12, 24, 36, 48].filter((m) => m >= b.minMonths && m <= maxMo).map((m) => <button key={m} type="button" className={'pill' + (plan.months === m ? ' on' : '')} onClick={() => setMonths(m)}>{m}</button>)}</div></div>
+            {!tooLow && <>
             <div className="pss-est"><span>Estimate: deposit {naira(plan.deposit)} ({plan.pct}%) · then</span><strong>{naira(plan.monthly)} × {plan.months}</strong></div>
             <p className="small" style={{ margin: '8px 0 0' }}>Total you pay: <b>{naira(plan.total)}</b>, which is <b>{naira(plan.extra)}</b> more than the cash price of {naira(price)}.</p>
+            </>}
             <p className="small muted">Estimate: a deposit of at least {b.minDeposit}%, then a {b.markup}% charge on the balance. The credit partner sets your real terms.</p>
           </>}
           {step === 2 && <div className="grid2">

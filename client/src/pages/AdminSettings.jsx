@@ -9,7 +9,7 @@ export function Settings() {
   const { data, reload } = useApi('/admin/settings');
   const [f, setF] = useState(null); const [msg, setMsg] = useState(''); const [err, setErr] = useState(''); const [busy, setBusy] = useState(false);
   if (!data) return <Loading />;
-  const vals = f || { ...data.values, phones: data.values.phones.join(', '), bnplMinDeposit: data.values.bnpl.minDeposit, bnplMarkup: data.values.bnpl.markup, bnplMaxMonths: data.values.bnpl.maxMonths, bnplUsedMaxMonths: data.values.bnpl.usedMaxMonths };
+  const vals = f || { ...data.values, phones: data.values.phones.join(', '), bnplMinDeposit: data.values.bnpl.minDeposit, bnplMarkup: data.values.bnpl.markup, bnplMaxMonths: data.values.bnpl.maxMonths, bnplUsedMaxMonths: data.values.bnpl.usedMaxMonths, bnplMinPrice: data.values.bnpl.minPrice };
   const save = async (e) => { e.preventDefault(); setErr(''); setMsg(''); setBusy(true); try { await api('/admin/settings', { method: 'PUT', body: vals }); setMsg('Saved. The website uses the new details straight away.'); setF(null); reload(); } catch (x) { setErr(x.message); } finally { setBusy(false); } };
   return (
     <form className="box" onSubmit={save}>
@@ -23,6 +23,7 @@ export function Settings() {
             : fd.type === 'longtext' ? <textarea id={'st-' + k} className="input" rows={4} maxLength={fd.max || 600} value={vals[k] || ''} onChange={(e) => setF({ ...vals, [k]: e.target.value })} />
             : <input id={'st-' + k} className="input" inputMode={fd.type === 'number' ? 'numeric' : undefined} value={vals[k] === undefined || vals[k] === null ? '' : vals[k]} onChange={(e) => setF({ ...vals, [k]: e.target.value })} />}
           {k === 'phones' && <div className="hint">Separate numbers with commas. The first is shown in the header.</div>}
+          {k === 'bnplMinPrice' && <div className="hint">Applies to the Pay Small Small calculator on the home page and the Pay Small Small page. Cars cheaper than this are left out of its car list. Car pages are not affected. Enter 0 for no minimum.</div>}
           {k === 'bankPartner' && <div className="hint">Optional. Leave empty to say "our credit partners". Add names separated by commas to show them on the Pay Small Small page.</div>}
           {(k === 'cacNumber' || k === 'returnsPolicy' || k === 'inspectionPromise') && <div className="hint">Leave empty until it is settled: the site shows it only when filled in.</div>}
           {k === 'aiTraining' && <div className="hint">Either way, ChatGPT search, Perplexity, Copilot and Google can still find and quote your cars.</div>}</div>

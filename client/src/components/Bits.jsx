@@ -1,7 +1,7 @@
 // Small shared pieces: CarCard (car tile in every list), BnplCalc (Pay Small Small estimate), EnquiryForm,
 // Loading (skeleton cards), ErrorBox and Modal.
 import React, { useState } from 'react';
-import { Link, naira, hasPrice, priceText, bnpl, bnplMax, isNewCar, bnplFrom, useApp, api, firstPhoto, waLink, useLocalList, sellerWa, sellerName, rs, srcset, waTap } from '../lib/core.jsx';
+import { Link, naira, hasPrice, priceText, bnpl, bnplMax, bnplMinPrice, isNewCar, bnplFrom, useApp, api, firstPhoto, waLink, useLocalList, sellerWa, sellerName, rs, srcset, waTap } from '../lib/core.jsx';
 import { useQV } from './QuickView.jsx';
 
 // Every card shows the state the car is in (the seller's state; Korrect Cars' own stock is in Lagos)
@@ -59,7 +59,8 @@ export function SellerBadge({ type, long = false }) {
 }
 
 // The longest plan follows the car's condition (brand new: 4 years, used: 2 years). With a typed-in price
-// there is no car, so the buyer says whether it is used or brand new.
+// there is no car, so the buyer says whether it is used or brand new. A typed-in price must be at least
+// the calculator minimum (staff setting, ₦7,000,000 by default); below it there is no estimate to apply with.
 export function BnplCalc({ price, onPrice, carTitle, carSlug, condition, compact = false }) {
   const { cfg } = useApp();
   const b = (cfg && cfg.bnpl) || { minDeposit: 40, markup: 20, minMonths: 6, maxMonths: 48, usedMaxMonths: 24 };
@@ -69,6 +70,8 @@ export function BnplCalc({ price, onPrice, carTitle, carSlug, condition, compact
   const cond = onPrice ? (brandNew ? 'Brand New' : 'Used') : condition;
   const max = bnplMax(cfg, cond);
   const p = bnpl(price || 0, pct, months, cfg, cond);
+  const minPrice = bnplMinPrice(cfg);
+  const tooLow = Boolean(onPrice) && Number(price || 0) < minPrice;
   const yrs = (m) => (m % 12 === 0 ? `${m / 12} year${m > 12 ? 's' : ''}` : m > 12 ? `${Math.floor(m / 12)} yr ${m % 12} mo` : `${m} months`);
 
   return (
@@ -78,7 +81,9 @@ export function BnplCalc({ price, onPrice, carTitle, carSlug, condition, compact
           <div className="field">
             <label className="f" htmlFor="bnpl-price">Car price</label>
             <input id="bnpl-price" className="input" inputMode="numeric" value={price ? Number(price).toLocaleString('en-NG') : ''} placeholder="e.g. 10,000,000"
+              aria-describedby="bnpl-price-hint" aria-invalid={tooLow || undefined}
               onChange={(e) => onPrice(Number(e.target.value.replace(/[^0-9]/g, '')) || 0)} />
+            {minPrice > 0 && <div id="bnpl-price-hint" className={tooLow ? 'hint err-text' : 'hint'}>{tooLow ? `Pay Small Small starts from ${naira(minPrice)}. Enter ${naira(minPrice)} or more.` : `From ${naira(minPrice)}.`}</div>}
           </div>
         )}
         <div className="range-row">
@@ -102,6 +107,10 @@ export function BnplCalc({ price, onPrice, carTitle, carSlug, condition, compact
         <p className="small muted">{isNewCar(cond) ? `Brand-new cars: up to ${yrs(max)}.` : `Used cars (tokunbo and Nigerian used): up to ${yrs(max)}. Brand-new cars: up to ${yrs(b.maxMonths)}.`} Estimate only: a deposit of at least {b.minDeposit}%, then a {b.markup}% charge on the balance. Our credit partner checks if you qualify and sets the final deposit, charge and months.</p>
       </div>
       <div className="summary" aria-live="polite">
+        {tooLow ? <>
+          <div className="small" style={{ color: '#a1a1aa' }}>Estimated monthly payment</div>
+          <p style={{ margin: '8px 0 0' }}>Pay Small Small starts from <b>{naira(minPrice)}</b>. Enter a car price of {naira(minPrice)} or more to see your estimate.</p>
+        </> : <>
         <div className="small" style={{ color: '#a1a1aa' }}>Estimated monthly payment</div>
         <div className="big">{naira(p.monthly)}</div>
         <div className="small" style={{ color: '#a1a1aa', marginBottom: 6 }}>for {yrs(p.months)}</div>
@@ -112,6 +121,7 @@ export function BnplCalc({ price, onPrice, carTitle, carSlug, condition, compact
         <div className="ln"><span>Total you pay</span><span>{naira(p.total)}</span></div>
         <div className="ln" style={{ borderBottom: 0 }}><span>More than the cash price</span><span>{naira(p.extra)}</span></div>
         <Link className="btn btn-red" to={'/pay-small-small?' + new URLSearchParams(Object.entries({ car: carSlug || '', price: carSlug ? '' : String(price || ''), deposit: String(pct), months: String(p.months), new: !carSlug && brandNew ? '1' : '' }).filter(([, v]) => v))} style={{ marginTop: 8 }}>Apply through our credit partners</Link>
+        </>}
       </div>
     </div>
   );
