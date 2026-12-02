@@ -76,6 +76,25 @@ const schemas = {
   }),
   importDraft: z.object({ text: z.string().trim().min(40, 'Paste the whole draft, starting with the Title: line').max(100000) }),
   // "Nigeria car market today": typed by staff, each figure with its source and date
+  // Price guide (Dec 2026): at least one full price range, each low ≤ high, and at least one source
+  priceGuide: z.object({
+    make: shortText(60).min(2), model: shortText(60).min(1), year: z.coerce.number().int().min(1990).max(2030),
+    tokunboLow: z.coerce.number().int().min(0).max(2000000000).optional().nullable(), tokunboHigh: z.coerce.number().int().min(0).max(2000000000).optional().nullable(),
+    usedLow: z.coerce.number().int().min(0).max(2000000000).optional().nullable(), usedHigh: z.coerce.number().int().min(0).max(2000000000).optional().nullable(),
+    notes: shortText(1500).optional(),
+    sources: z.array(z.object({ name: shortText(120).min(2, 'Each source needs a name'), url: z.string().trim().url().max(500).regex(/^https?:\/\//i).optional().or(z.literal('')) })).min(1, 'Add at least one source').max(6),
+    checked: z.string().regex(/^\d{4}-\d{2}-\d{2}$/, 'Date checked as YYYY-MM-DD'),
+    status: z.enum(['published', 'draft']).default('published')
+  }).superRefine((v, ctx) => {
+    const pair = (lo, hi, name) => {
+      if (!lo && !hi) return false;
+      if (!lo || !hi) { ctx.addIssue({ code: 'custom', message: `Give both the lowest and highest ${name} price`, path: [name === 'tokunbo' ? 'tokunboLow' : 'usedLow'] }); return false; }
+      if (lo > hi) ctx.addIssue({ code: 'custom', message: `The lowest ${name} price is above the highest`, path: [name === 'tokunbo' ? 'tokunboLow' : 'usedLow'] });
+      return true;
+    };
+    const a = pair(v.tokunboLow, v.tokunboHigh, 'tokunbo'); const b = pair(v.usedLow, v.usedHigh, 'Nigerian used');
+    if (!a && !b) ctx.addIssue({ code: 'custom', message: 'Give a tokunbo or a Nigerian used price range', path: ['tokunboLow'] });
+  }),
   market: z.object({
     note: shortText(1500).optional(),
     items: z.array(z.object({

@@ -153,12 +153,20 @@ app.get('/sitemap.xml', async (_req, res, next) => {
     // Category pages (/cars/suv…) that have at least one car in stock
     const stock = await require('./routes/public').listCars({ limit: 'all' });
     const catLib = require('./lib/categories');
+    // City pages of brands and models (/cars/toyota/lagos): only where the stock is spread over 2+ states, and only
+    // cities that hold part of it (a city with all of a brand's cars would copy the brand page). See lib/hubs.js.
+    const hubsLib = require('./lib/hubs'); const groups = {};
+    for (const c of stock.filter((x) => x.status === 'available')) for (const h of ['/cars/' + slugify(c.make), `/cars/${slugify(c.make)}/${slugify(c.model)}`]) (groups[h] = groups[h] || []).push(c);
+    const cityPages = Object.entries(groups).flatMap(([h, cs]) => { const sm = hubsLib.summary(cs); return hubsLib.showCities(sm) ? sm.cities.filter((x) => x.count < sm.count).map((x) => `${h}/${x.slug}`) : []; });
+    // Price guides (Dec 2026): the index and one page per published model + year
+    const guides = await require('./routes/public').priceGuides();
+    const guidePages = guides.length ? ['/car-prices', ...guides.map((g) => '/car-prices/' + g.slug)] : [];
     const catPages = catLib.pages().filter((c) => stock.filter((x) => x.status === 'available' && c.test(x)).length >= catLib.MIN_INDEX).map((c) => '/cars/' + c.slug);
     // Seller pages with at least 3 cars for sale, and the page on how sellers are checked (only while the marketplace is on)
     const mkt = settings.current().marketplace;
     const sellerPages = mkt ? (await db.q(`SELECT d.slug FROM dealers d JOIN cars c ON c.dealer_id = d.id AND c.status = 'available'
       WHERE d.id <> 1 AND d.status = 'approved' GROUP BY d.id, d.slug HAVING COUNT(c.id) >= 3`)).map((x) => '/dealers/' + x.slug).concat(['/dealers/join', '/how-we-check-sellers', '/boost-plans']) : [];
-    const urls = ['/', '/cars', ...catPages, ...sellerPages, ...(settings.current().swap ? ['/swap'] : []), '/pay-small-small', '/vin-check', ...((await settings.market()).items.length >= settings.MARKET_MIN ? ['/car-market-today'] : []), '/blog', '/about-us', '/contact', '/faqs', '/privacy-policy', '/terms-and-conditions'].concat(makePages)
+    const urls = ['/', '/cars', ...catPages, ...sellerPages, ...(settings.current().swap ? ['/swap'] : []), '/pay-small-small', '/vin-check', ...((await settings.market()).items.length >= settings.MARKET_MIN ? ['/car-market-today'] : []), '/blog', '/about-us', '/contact', '/faqs', '/privacy-policy', '/terms-and-conditions'].concat(makePages, cityPages, guidePages)
       .map((u) => `<url><loc>${config.siteUrl}${u}</loc></url>`)
       .concat(cars.map((c) => `<url><loc>${config.siteUrl}/cars/${c.slug}</loc><lastmod>${d(c.updated_at)}</lastmod>${(c.photos || []).slice(0, 5).map((ph) => `<image:image><image:loc>${config.siteUrl}${xml(ph)}</image:loc></image:image>`).join('')}</url>`))
       .concat(posts.map((p) => `<url><loc>${config.siteUrl}/blog/${p.slug}</loc><lastmod>${d(p.published_at)}</lastmod></url>`));

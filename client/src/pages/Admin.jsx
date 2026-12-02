@@ -3,7 +3,7 @@
 // AdminSettings (site settings, users, audit log), AdminGuides (guides and market figures). Every action is checked again on the server.
 import React, { useState } from 'react';
 import { Link, useApi, useApp, useTitle, naira, date, api } from '../lib/core.jsx';
-import { Guides, MarketFigures } from './AdminGuides.jsx';
+import { Guides, MarketFigures, PriceGuidesAdmin } from './AdminGuides.jsx';
 import { Loading } from '../components/Bits.jsx';
 import { AuthPage } from './Account.jsx';
 import { TwoFASetup, TwoFAVerify } from './AdminAuth.jsx';
@@ -21,7 +21,7 @@ const ALL_TABS = [
   ['cars', 'Cars', 'admin sales editor', 'Stock'], ['dealers', 'Sellers to review', 'admin sales editor', 'Stock'],
   ['checks', 'Cars to check', 'admin sales editor', 'Stock'], ['reports', 'Reported listings', 'admin sales editor', 'Stock'], ['boosts', 'Boosts', 'admin sales', 'Stock'],
   ['listings', 'Swap listings', 'admin sales', 'Swap'], ['swaps', 'Swaps & fees', 'admin sales', 'Swap'],
-  ['blog', 'Guides', 'admin editor', 'Content'], ['market', 'Market figures', 'admin editor', 'Content'],
+  ['blog', 'Guides', 'admin editor', 'Content'], ['market', 'Market figures', 'admin editor', 'Content'], ['prices', 'Car prices', 'admin editor', 'Content'],
   ['users', 'Staff & users', 'admin', 'Admin'], ['settings', 'Settings', 'admin', 'Admin'], ['audit', 'Activity log', 'admin', 'Admin']];
 const roleKey = (r) => (r === 'moderator' ? 'sales' : r);
 
@@ -84,6 +84,7 @@ function Console({ user }) {
           {tab === 'users' && <Users me={user} />}
           {tab === 'blog' && <Guides />}
           {tab === 'market' && <MarketFigures />}
+          {tab === 'prices' && <PriceGuidesAdmin />}
           {tab === 'audit' && <Audit />}
         </main>
       </div>

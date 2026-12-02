@@ -381,6 +381,39 @@ r.post('/posts/import', contentTeam, validate('importDraft'), async (req, res) =
   res.status(201).json({ post: await one(`SELECT ${POST_COLS} FROM posts WHERE id = ?`, [ins.insertId]) });
 });
 
+// ---------- Price guides (Dec 2026): /car-prices pages, typed and kept current by staff ----------
+const pg = require('../lib/price-guides');
+const guideVals = (v) => [v.make, v.model, v.year, v.tokunboLow || null, v.tokunboHigh || null, v.usedLow || null, v.usedHigh || null, v.notes || null, JSON.stringify(v.sources), v.checked, v.status];
+r.get('/price-guides', contentTeam, async (_req, res) => res.json({ guides: (await q('SELECT * FROM car_price_guides ORDER BY make, model, year')).map(pg.fromRow) }));
+r.post('/price-guides', contentTeam, validate('priceGuide'), async (req, res) => {
+  const v = req.valid; const slug = pg.slugFor(v);
+  if (await one('SELECT id FROM car_price_guides WHERE slug = ?', [slug])) return res.status(409).json({ error: `There is already a guide for the ${v.year} ${v.make} ${v.model}. Edit that one.` });
+  const ins = await q(`INSERT INTO car_price_guides (make, model, year, tokunbo_low, tokunbo_high, used_low, used_high, notes, sources, checked_on, status, slug)
+    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`, [...guideVals(v), slug]);
+  if (v.status === 'published') seo.notify(['/car-prices/' + slug, '/car-prices']);
+  await audit(req, 'Added price guide', `${v.year} ${v.make} ${v.model}`);
+  res.status(201).json({ guide: pg.fromRow(await one('SELECT * FROM car_price_guides WHERE id = ?', [ins.insertId])) });
+});
+r.put('/price-guides/:id', contentTeam, validate('priceGuide'), async (req, res) => {
+  if (!isId(req.params.id)) return res.status(404).json({ error: 'Not found' });
+  const before = await one('SELECT id, slug FROM car_price_guides WHERE id = ?', [req.params.id]);
+  if (!before) return res.status(404).json({ error: 'Not found' });
+  const v = req.valid; const slug = pg.slugFor(v);
+  if (slug !== before.slug && await one('SELECT id FROM car_price_guides WHERE slug = ?', [slug])) return res.status(409).json({ error: `There is already a guide for the ${v.year} ${v.make} ${v.model}.` });
+  await q(`UPDATE car_price_guides SET make = ?, model = ?, year = ?, tokunbo_low = ?, tokunbo_high = ?, used_low = ?, used_high = ?, notes = ?, sources = ?, checked_on = ?, status = ?, slug = ?,
+    updated_at = NOW() WHERE id = ?`, [...guideVals(v), slug, before.id]);
+  if (v.status === 'published') seo.notify(['/car-prices/' + slug]);
+  await audit(req, 'Updated price guide', `${v.year} ${v.make} ${v.model}`);
+  res.json({ guide: pg.fromRow(await one('SELECT * FROM car_price_guides WHERE id = ?', [before.id])) });
+});
+r.delete('/price-guides/:id', contentTeam, async (req, res) => {
+  const g = isId(req.params.id) && await one('SELECT id, year, make, model FROM car_price_guides WHERE id = ?', [req.params.id]);
+  if (!g) return res.status(404).json({ error: 'Not found' });
+  await q('DELETE FROM car_price_guides WHERE id = ?', [g.id]);
+  await audit(req, 'Deleted price guide', `${g.year} ${g.make} ${g.model}`);
+  res.json({ ok: true });
+});
+
 // ---------- Nigeria car market today (figures typed by staff) ----------
 r.get('/market', contentTeam, async (_req, res) => res.json(await settings.market()));
 r.put('/market', contentTeam, validate('market'), async (req, res) => {

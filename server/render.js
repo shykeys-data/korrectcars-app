@@ -40,6 +40,7 @@ const esc = (s) => String(s == null ? '' : s).replace(/[&<>"']/g, (c) => ({ '&':
 const naira = (n) => '₦' + Number(n || 0).toLocaleString('en-NG');
 const { hasPrice, priceText, priced } = require('./lib/price');
 const { placeOf } = require('./lib/places');
+const hubs = require('./lib/hubs');
 // Cars Korrect Cars sells itself (dealer 1, or no dealer) are kept at partner car lots (in Lagos unless staff placed the car elsewhere)
 const ownCar = (car) => !car.dealer_id || Number(car.dealer_id) === 1;
 const strip = (h) => String(h || '').replace(/<!--[\s\S]*?-->/g, '').replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').trim();
@@ -182,9 +183,18 @@ function priceAnswer(subject, cars) {
   return `The ${avail.length} ${subject ? subject + ' ' : ''}${avail.length === 1 ? 'car' : 'cars'} on Korrect Cars ${range}. Every listing shows who is selling it and whether we checked them, and you can pay small small through our credit partners.`;
 }
 
-// Works out whether /cars/:a(/:b) is a make page, a make+model page, or a single car
+// The one-line live summary on brand, model and city pages (the same words the React page shows)
+function hubSummaryText(subject, place, s) {
+  if (!s.count) return '';
+  const range = s.lo ? (s.lo === s.hi ? ` at ${naira(s.lo)}` : `, ${naira(s.lo)} to ${naira(s.hi)}`) : '';
+  const pss = s.monthly ? ` Pay Small Small from about ${naira(s.monthly)} a month (estimate on a ${naira(s.monthlyCarPrice)} car, minimum deposit, ${s.months} months).` : '';
+  return `${s.count} ${subject} ${s.count === 1 ? 'car' : 'cars'} for sale in ${place}${range}.${pss}`;
+}
+
+// Works out whether /cars/:a(/:b)(/:c) is a make page, a make+model page, a city page of either
+// (/cars/toyota/lagos, /cars/toyota/camry/lagos), or a single car
 async function resolveCars(p) {
-  const m = p.match(/^\/cars\/([a-z0-9-]+)(?:\/([a-z0-9-]+))?$/);
+  const m = p.match(/^\/cars\/([a-z0-9-]+)(?:\/([a-z0-9-]+))?(?:\/([a-z0-9-]+))?$/);
   if (!m) return null;
   const cat = !m[2] && cats.bySlug(m[1]);
   if (cat) return { kind: 'category', cat }; // /cars/suv, /cars/under-20-million… (checked before makes and cars)
@@ -193,7 +203,10 @@ async function resolveCars(p) {
   if (make && !m[2]) return { kind: 'make', make, fac };
   if (make && m[2]) {
     const model = Object.keys(fac.makes[make]).find((k) => slugify(k) === m[2]);
-    return model ? { kind: 'model', make, model, fac } : { kind: 'missing' };
+    if (model && !m[3]) return { kind: 'model', make, model, fac };
+    const state = hubs.stateBySlug(model ? m[3] : m[2]);
+    if (state && (model || !m[3])) return model ? { kind: 'model', make, model, state, fac } : { kind: 'make', make, state, fac }; // a model always wins over a state name
+    return { kind: 'missing' };
   }
   return m[2] ? { kind: 'missing' } : { kind: 'car', slug: m[1] };
 }
@@ -237,7 +250,7 @@ async function renderPage(req, nonce) {
   }
 
   // Pages that list cars get the whole public stock (small) and filter it in the browser
-  const needsCars = p === '/' || p === '/cars' || p === '/pay-small-small' || p === '/compare' || /^\/cars\/[a-z0-9-]+(\/[a-z0-9-]+)?$/.test(p);
+  const needsCars = p === '/' || p === '/cars' || p === '/pay-small-small' || p === '/compare' || /^\/cars\/[a-z0-9-]+(\/[a-z0-9-]+){0,2}$/.test(p);
   let allCars = null;
   if (needsCars) {
     allCars = await pub.listCars({ limit: 'all' });
@@ -269,18 +282,67 @@ async function renderPage(req, nonce) {
       + budgetLinksHtml(allCars) + faqs.map(([q2, a2]) => `<h2>${esc(q2)}</h2><p>${esc(a2)}</p>`).join('');
   }
 
+  // Price guides (Dec 2026): /car-prices and /car-prices/2015-toyota-camry (lib/price-guides.js)
+  if (p === '/car-prices') {
+    const guides = await pub.priceGuides();
+    if (guides.length) {
+      known = true; boot['/car-prices'] = { guides };
+      meta = { ...meta, title: 'Car Prices in Nigeria — Tokunbo & Nigerian Used, by Year | Korrect Cars', desc: `What ${guides.length} popular cars cost in Nigeria by model and year, tokunbo and Nigerian used, with the sources and the date each price was checked.` };
+      const byModel = {}; for (const g of guides) (byModel[`${g.make} ${g.model}`] = byModel[`${g.make} ${g.model}`] || []).push(g);
+      body = `<h1>Car prices in Nigeria</h1><p>${esc(meta.desc)} Prices are checked by the Korrect Cars team; each page shows its sources.</p>`
+        + Object.entries(byModel).map(([m, gs]) => `<h2>${esc(m)} prices</h2><ul>` + gs.map((g) => `<li><a href="/car-prices/${esc(g.slug)}">${esc(g.title)} price in Nigeria</a>${g.tokunbo ? ` — tokunbo ${esc(naira(g.tokunbo[0]))} to ${esc(naira(g.tokunbo[1]))}` : ''}</li>`).join('') + '</ul>').join('');
+      ld.push(crumbsLd([['Car prices', '/car-prices']]), { '@context': 'https://schema.org', '@type': 'ItemList', itemListElement: guides.slice(0, 100).map((g, i) => ({ '@type': 'ListItem', position: i + 1, url: `${config.siteUrl}/car-prices/${g.slug}`, name: `${g.title} price in Nigeria` })) });
+    }
+  }
+  const pgm = p.match(/^\/car-prices\/([a-z0-9-]+)$/);
+  if (pgm) {
+    known = true;
+    const d = await pub.priceGuideDetail(pgm[1]);
+    if (!d) { status = 404; noindex = true; meta.title = 'Price guide not found | Korrect Cars'; }
+    else {
+      boot['/car-prices/' + pgm[1]] = d;
+      const g = d.guide; const hub = `/cars/${slugify(g.make)}/${slugify(g.model)}`;
+      meta = { ...meta, title: `${g.title} Price in Nigeria (${g.month}) — Tokunbo & Used | Korrect Cars`, desc: clip(d.answer, 160) };
+      const row = (label, r) => (r ? `<tr><th scope="row">${esc(label)}</th><td>${esc(naira(r[0]))} to ${esc(naira(r[1]))}</td></tr>` : '');
+      const sp = d.specs;
+      const specHtml = sp ? `<h2>${esc(g.title)} specs</h2><ul>${sp.body ? `<li>Body: ${esc(sp.body)}${sp.seats ? `, ${sp.seats} seats` : ''}</li>` : ''}${sp.engines.map((e) => `<li>Engine: ${esc(e.engine)} (${esc(e.fuel)})${e.gearbox ? `, ${esc(e.gearbox)}` : ''}</li>`).join('')}${sp.drives.length ? `<li>Drive: ${esc(sp.drives.join(' or '))}</li>` : ''}</ul>` : '';
+      const pssHtml = d.pss ? `<h2>Pay Small Small on a ${esc(g.title)}</h2><p>On a ${esc(naira(d.pss.price))} car: a deposit of about ${esc(naira(d.pss.deposit))}, then about ${esc(naira(d.pss.monthly))} a month for ${d.pss.months} months (total about ${esc(naira(d.pss.total))}). Estimate only; our credit partner sets the final figures. <a href="/pay-small-small">How Pay Small Small works</a></p>` : '';
+      const stockHtml = d.stock.length ? `<h2>${esc(g.make)} ${esc(g.model)} for sale on Korrect Cars</h2><ul>` + d.stock.map((c) => `<li><a href="/cars/${esc(c.slug)}">${esc(c.title)}</a> — ${esc(priceText(c))}</li>`).join('') + '</ul>' : `<h2>${esc(g.make)} ${esc(g.model)} for sale</h2><p>None from these years in stock right now. <a href="${hub}">See every ${esc(g.make)} ${esc(g.model)} for sale</a> or WhatsApp us and we will find one.</p>`;
+      const srcHtml = `<p>Prices checked on <time datetime="${esc(g.checked)}">${esc(g.checked)}</time> from: ${g.sources.map((x) => (x.url ? `<a href="${esc(x.url)}" rel="nofollow">${esc(x.name)}</a>` : esc(x.name))).join(', ')}.</p>`;
+      const years = d.otherYears.length ? `<h2>Other years</h2><ul>` + d.otherYears.map((x) => `<li><a href="/car-prices/${esc(x.slug)}">${esc(x.title)} price in Nigeria</a></li>`).join('') + '</ul>' : '';
+      const q1 = `How much is a ${g.title} in Nigeria?`; const q2 = `Can I pay small small for a ${g.title}?`;
+      const a2 = d.pss ? `Yes. Through our credit partners, a ${naira(d.pss.price)} ${g.title} works out at about ${naira(d.pss.deposit)} deposit and ${naira(d.pss.monthly)} a month for ${d.pss.months} months. Estimate only.` : `Pay Small Small on Korrect Cars starts from ${naira(d.minPrice)}, so a ${g.title} at these prices is a cash buy. You can also swap your car.`;
+      body = `<h1>${esc(g.title)} price in Nigeria</h1><p>${esc(d.answer)}</p><table><tbody>${row('Tokunbo (foreign used)', g.tokunbo)}${row('Nigerian used', g.used)}</tbody></table>${srcHtml}`
+        + (g.notes ? `<p>${esc(g.notes)}</p>` : '') + pssHtml + specHtml + stockHtml + years + `<h2>${esc(q1)}</h2><p>${esc(d.answer)}</p><h2>${esc(q2)}</h2><p>${esc(a2)}</p><p><a href="/car-prices">All car prices</a> · <a href="${hub}">${esc(g.make)} ${esc(g.model)} for sale</a></p>`;
+      ld.push(crumbsLd([['Car prices', '/car-prices'], [`${g.make} ${g.model}`, hub], [String(g.year), '/car-prices/' + g.slug]]), faqLd([[q1, d.answer], [q2, a2]]));
+    }
+  }
+
   const rc = await resolveCars(p);
   if (rc && rc.kind === 'missing') { status = 404; noindex = true; meta.title = 'Page not found | Korrect Cars'; known = true; }
   if (rc && (rc.kind === 'make' || rc.kind === 'model')) {
     known = true;
     const subject = rc.kind === 'model' ? `${rc.make} ${rc.model}` : rc.make;
-    const cars = allCars.filter((c) => c.make === rc.make && (rc.kind === 'make' || c.model === rc.model));
-    const q = `How much is a ${subject} in Nigeria?`;
+    const hubPath = `/cars/${slugify(rc.make)}${rc.kind === 'model' ? '/' + slugify(rc.model) : ''}`;
+    const hubCars = allCars.filter((c) => c.make === rc.make && (rc.kind === 'make' || c.model === rc.model));
+    const cars = rc.state ? hubCars.filter((c) => c.state === rc.state) : hubCars;
+    // A city page with nothing for sale sends buyers (and Google) to the hub; one that holds the whole hub names the hub as canonical
+    if (rc.state && !cars.some((c) => c.status === 'available')) return { status: 301, redirect: hubPath };
+    const hubSum = hubs.summary(hubCars, { minPrice: require('./lib/settings').current().bnpl.minPrice || 0, plan: (x) => pub.bnplPlan(x, 0, 24) });
+    const sum = rc.state ? hubs.summary(cars, { minPrice: require('./lib/settings').current().bnpl.minPrice || 0, plan: (x) => pub.bnplPlan(x, 0, 24) }) : hubSum;
+    if (rc.state && sum.count === hubSum.count) meta.url = config.siteUrl + hubPath;
+    const place = rc.state ? hubs.placeName(rc.state) : 'Nigeria';
+    const q = `How much is a ${subject} in ${place}?`;
     const a = priceAnswer(subject, cars);
-    meta = { ...meta, title: `${subject} for Sale in Nigeria — Prices & Pay Small Small | Korrect Cars`, desc: clip(a, 160) };
-    body = `<h1>${esc(subject)} for sale in Nigeria</h1><ul>` + cars.map((c) => `<li><a href="/cars/${esc(c.slug)}">${esc(c.title)}</a> — ${esc(priceText(c))}${c.status === 'sold' ? ' (sold)' : ''}</li>`).join('') + `</ul><h2>${esc(q)}</h2><p>${esc(a)}</p>`;
+    const sumText = hubSummaryText(subject, place, sum);
+    meta = { ...meta, title: `${subject} for Sale in ${place} — Prices & Pay Small Small | Korrect Cars`, desc: clip(sumText || a, 160) };
+    const cityLinks = hubs.showCities(hubSum) ? `<h2>${esc(subject)} by city</h2><ul>` + hubSum.cities.map((x) => `<li><a href="${hubPath}/${x.slug}">${esc(subject)} in ${esc(x.name)}</a> (${x.count} for sale)</li>`).join('') + '</ul>' : '';
+    const guides = (await pub.priceGuides()).filter((x) => x.make === rc.make && (rc.kind === 'make' || x.model === rc.model));
+    const guideLinks = guides.length ? `<h2>${esc(subject)} prices by year</h2><ul>` + guides.map((x) => `<li><a href="/car-prices/${esc(x.slug)}">${esc(x.title)} price in Nigeria</a></li>`).join('') + '</ul>' : '';
+    body = `<h1>${esc(subject)} for sale in ${esc(place)}</h1>${sumText ? `<p>${esc(sumText)}</p>` : ''}<ul>` + cars.map((c) => `<li><a href="/cars/${esc(c.slug)}">${esc(c.title)}</a> — ${esc(priceText(c))}${c.status === 'sold' ? ' (sold)' : ''}</li>`).join('') + `</ul>${cityLinks}${guideLinks}<h2>${esc(q)}</h2><p>${esc(a)}</p>`;
     const crumbs = [['Cars for sale', '/cars'], [rc.make, `/cars/${slugify(rc.make)}`]];
     if (rc.kind === 'model') crumbs.push([rc.model, `/cars/${slugify(rc.make)}/${slugify(rc.model)}`]);
+    if (rc.state) crumbs.push([place, `${hubPath}/${hubs.slugify(rc.state)}`]);
     ld.push(crumbsLd(crumbs), listLd(cars), faqLd([[q, a]]));
   }
   if (rc && rc.kind === 'category') {

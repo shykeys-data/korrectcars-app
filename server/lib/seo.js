@@ -23,6 +23,7 @@ async function llmsTxt() {
   const marketOn = (await settings.market()).items.length >= settings.MARKET_MIN;
   const cars = (await db.q("SELECT slug, title, make, model, body, year, price, mileage, transmission, fuel, engine, featured, created_at, status FROM cars WHERE status IN ('available','sold') ORDER BY (status = 'sold'), price DESC LIMIT 100")).map(require('./titles').cleanCar);
   const posts = await db.q("SELECT slug, title FROM posts WHERE status = 'published' ORDER BY published_at DESC LIMIT 30");
+  const guides = await require('../routes/public').priceGuides();
   const avail = cars.filter((c) => c.status === 'available');
   const sellers = st.marketplace ? await db.q(`SELECT d.slug, d.business_name, d.kind, d.state, d.lga, COUNT(c.id) AS n FROM dealers d JOIN cars c ON c.dealer_id = d.id AND c.status = 'available'
     WHERE d.id <> 1 AND d.status = 'approved' GROUP BY d.id, d.slug, d.business_name, d.kind, d.state, d.lga HAVING COUNT(c.id) >= 3 ORDER BY n DESC LIMIT 50`) : [];
@@ -52,6 +53,8 @@ async function llmsTxt() {
       '- One VIN, one live listing: the same car cannot be listed twice. Buyers can report a listing; staff can take it down at once.',
       `- [How Korrect Cars checks sellers](${u('/how-we-check-sellers')})`,
       '',
+      ...(guides.length ? ['## Car prices in Nigeria by model and year', `Tokunbo and Nigerian-used price ranges checked by Korrect Cars staff, each with its sources and the date checked. Index: ${u('/car-prices')}`,
+        ...guides.map((g) => `- [${g.title} price in Nigeria](${u('/car-prices/' + g.slug)}): ${g.tokunbo ? `tokunbo ₦${g.tokunbo[0].toLocaleString('en-NG')} to ₦${g.tokunbo[1].toLocaleString('en-NG')}` : ''}${g.tokunbo && g.used ? '; ' : ''}${g.used ? `Nigerian used ₦${g.used[0].toLocaleString('en-NG')} to ₦${g.used[1].toLocaleString('en-NG')}` : ''} (checked ${g.checked})`), ''] : []),
       '## How to sell a car on Korrect Cars',
       '- Dealers and private sellers in any state in Nigeria can list, not only in Lagos. Joining and listing are free; Boost plans (optional, paid) put cars first with a Featured badge.',
       '- Steps: create an account with an email code, say who is selling and the state and LGA of the cars, add each car starting with its VIN, then go live. Staff usually check CAC papers and IDs within 2 working days.',

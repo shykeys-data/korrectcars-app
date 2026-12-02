@@ -238,3 +238,78 @@ export function MarketFigures() {
     </form>
   );
 }
+
+// ---------- Car price guides (Dec 2026): /car-prices pages ----------
+// Each guide is one model + year with a tokunbo and/or Nigerian-used price range, at least one source and the date
+// checked. Re-check a guide every few months: the date shows on the page.
+const EMPTY_GUIDE = () => ({ id: null, make: '', model: '', year: '', tokunboLow: '', tokunboHigh: '', usedLow: '', usedHigh: '', notes: '', sources: [{ name: '', url: '' }], checked: new Date().toISOString().slice(0, 10), status: 'published' });
+const num = (v) => String(v || '').replace(/[^0-9]/g, '');
+const fmtN = (v) => (v ? Number(v).toLocaleString('en-NG') : '');
+export function PriceGuidesAdmin() {
+  const { data, reload } = useApi('/admin/price-guides');
+  const [g, setG] = useState(null); const [err, setErr] = useState(''); const [msg, setMsg] = useState(''); const [busy, setBusy] = useState(false); const [q, setQ] = useState('');
+  if (!data) return <div className="box"><Loading /></div>;
+  const today = new Date().toISOString().slice(0, 10);
+  const old = (d) => d && Date.now() - new Date(d).getTime() > 90 * 864e5;
+  const edit = (x) => { setErr(''); setMsg(''); setG(x ? { id: x.id, make: x.make, model: x.model, year: String(x.year), tokunboLow: x.tokunbo ? String(x.tokunbo[0]) : '', tokunboHigh: x.tokunbo ? String(x.tokunbo[1]) : '', usedLow: x.used ? String(x.used[0]) : '', usedHigh: x.used ? String(x.used[1]) : '', notes: x.notes || '', sources: x.sources.length ? x.sources : [{ name: '', url: '' }], checked: x.checked, status: x.status } : EMPTY_GUIDE()); };
+  const set = (k) => (e) => setG({ ...g, [k]: /Low|High/.test(k) ? num(e.target.value) : e.target.value });
+  const setSrc = (i, k) => (e) => setG({ ...g, sources: g.sources.map((x, j) => (j === i ? { ...x, [k]: e.target.value } : x)) });
+  const save = async (e) => {
+    e.preventDefault(); setErr(''); setMsg(''); setBusy(true);
+    const body = { ...g, year: Number(g.year), sources: g.sources.filter((x) => x.name.trim()), tokunboLow: Number(g.tokunboLow) || null, tokunboHigh: Number(g.tokunboHigh) || null, usedLow: Number(g.usedLow) || null, usedHigh: Number(g.usedHigh) || null };
+    try { const r = await api(g.id ? '/admin/price-guides/' + g.id : '/admin/price-guides', { method: g.id ? 'PUT' : 'POST', body }); setMsg(`Saved. ${r.guide.status === 'published' ? `Live at /car-prices/${r.guide.slug}` : 'Draft (not on the site)'}.`); setG(null); reload(); } catch (x) { setErr(x.message); } finally { setBusy(false); }
+  };
+  const remove = async () => { if (!g.id || !window.confirm(`Delete the ${g.year} ${g.make} ${g.model} price guide? Its page will stop working.`)) return; try { await api('/admin/price-guides/' + g.id, { method: 'DELETE' }); setG(null); reload(); } catch (x) { setErr(x.message); } };
+  const list = data.guides.filter((x) => !q || `${x.year} ${x.make} ${x.model}`.toLowerCase().includes(q.toLowerCase()));
+  if (g) return (
+    <form className="box" onSubmit={save}>
+      <h2>{g.id ? `Edit ${g.year} ${g.make} ${g.model}` : 'New price guide'}</h2>
+      <p className="small muted">Prices for one model and year in Nigeria. Give at least one full range and at least one source. Use the date you checked the sources.</p>
+      {err && <div className="err" role="alert">{err}</div>}
+      <div className="grid2">
+        <div className="field"><label className="f" htmlFor="pg-make">Make</label><input id="pg-make" className="input" value={g.make} onChange={set('make')} placeholder="Toyota" maxLength={60} required /></div>
+        <div className="field"><label className="f" htmlFor="pg-model">Model</label><input id="pg-model" className="input" value={g.model} onChange={set('model')} placeholder="Camry" maxLength={60} required /></div>
+        <div className="field"><label className="f" htmlFor="pg-year">Year</label><input id="pg-year" className="input" inputMode="numeric" value={g.year} onChange={set('year')} placeholder="2015" maxLength={4} required /></div>
+        <div className="field"><label className="f" htmlFor="pg-checked">Date checked</label><input id="pg-checked" type="date" className="input" value={g.checked} max={today} onChange={set('checked')} required /></div>
+        <div className="field"><label className="f" htmlFor="pg-tl">Tokunbo: lowest (₦)</label><input id="pg-tl" className="input" inputMode="numeric" value={fmtN(g.tokunboLow)} onChange={set('tokunboLow')} /></div>
+        <div className="field"><label className="f" htmlFor="pg-th">Tokunbo: highest (₦)</label><input id="pg-th" className="input" inputMode="numeric" value={fmtN(g.tokunboHigh)} onChange={set('tokunboHigh')} /></div>
+        <div className="field"><label className="f" htmlFor="pg-ul">Nigerian used: lowest (₦)</label><input id="pg-ul" className="input" inputMode="numeric" value={fmtN(g.usedLow)} onChange={set('usedLow')} /></div>
+        <div className="field"><label className="f" htmlFor="pg-uh">Nigerian used: highest (₦)</label><input id="pg-uh" className="input" inputMode="numeric" value={fmtN(g.usedHigh)} onChange={set('usedHigh')} /></div>
+      </div>
+      {g.sources.map((x, i) => (
+        <div className="grid2" key={i}>
+          <div className="field"><label className="f" htmlFor={'pg-sn' + i}>Source {i + 1}</label><input id={'pg-sn' + i} className="input" value={x.name} onChange={setSrc(i, 'name')} placeholder="Jiji.ng listings" maxLength={120} /></div>
+          <div className="field"><label className="f" htmlFor={'pg-su' + i}>Source link</label><input id={'pg-su' + i} className="input" value={x.url || ''} onChange={setSrc(i, 'url')} placeholder="https://…" maxLength={500} /></div>
+        </div>
+      ))}
+      {g.sources.length < 6 && <button type="button" className="btn btn-line btn-sm" onClick={() => setG({ ...g, sources: [...g.sources, { name: '', url: '' }] })}>+ Add a source</button>}
+      <div className="field" style={{ marginTop: 12 }}><label className="f" htmlFor="pg-notes">Note for buyers (optional)</label><textarea id="pg-notes" className="input" rows={3} value={g.notes} onChange={set('notes')} maxLength={1500} placeholder="e.g. The SE and XLE trims sell at the top of the range." /></div>
+      <div className="field"><label className="f" htmlFor="pg-status">Status</label><select id="pg-status" className="input" value={g.status} onChange={set('status')}><option value="published">On the site</option><option value="draft">Draft (hidden)</option></select></div>
+      <div style={{ display: 'flex', gap: 10, flexWrap: 'wrap' }}>
+        <button className="btn btn-red" disabled={busy}>{busy ? 'Saving…' : 'Save guide'}</button>
+        <button type="button" className="btn btn-line" onClick={() => setG(null)}>Cancel</button>
+        {g.id && <button type="button" className="btn btn-ghost" onClick={remove}>Delete</button>}
+      </div>
+    </form>
+  );
+  return (
+    <div className="box">
+      <h2>Car prices ({data.guides.length})</h2>
+      <p className="small muted">Pages at /car-prices. Guides checked more than 3 months ago are marked: re-check the sources and update the date.</p>
+      {msg && <div className="ok-msg" role="status">{msg}</div>}
+      <div style={{ display: 'flex', gap: 10, flexWrap: 'wrap', margin: '10px 0' }}>
+        <button type="button" className="btn btn-red btn-sm" onClick={() => edit(null)}>+ New price guide</button>
+        <input className="input" style={{ maxWidth: 260 }} value={q} onChange={(e) => setQ(e.target.value)} placeholder="Search, e.g. Camry 2015" aria-label="Search price guides" />
+      </div>
+      <table className="tbl"><thead><tr><th>Car</th><th>Tokunbo</th><th>Nigerian used</th><th>Checked</th><th /></tr></thead><tbody>
+        {list.map((x) => <tr key={x.id}>
+          <td>{x.title}{x.status === 'draft' ? ' (draft)' : ''}</td>
+          <td>{x.tokunbo ? `₦${fmtN(x.tokunbo[0])}–₦${fmtN(x.tokunbo[1])}` : '—'}</td>
+          <td>{x.used ? `₦${fmtN(x.used[0])}–₦${fmtN(x.used[1])}` : '—'}</td>
+          <td className={old(x.checked) ? 'err-text' : ''}>{x.checked}{old(x.checked) ? ' · re-check' : ''}</td>
+          <td><button type="button" className="btn btn-line btn-sm" onClick={() => edit(x)}>Edit</button></td>
+        </tr>)}
+      </tbody></table>
+    </div>
+  );
+}

@@ -454,5 +454,23 @@ r.get('/pages/:slug', async (req, res) => {
   res.json({ page });
 });
 
+// ---------- Price guides: /car-prices and /car-prices/2015-toyota-camry (Dec 2026, see lib/price-guides.js) ----------
+const pg = require('../lib/price-guides');
+async function priceGuides() {
+  return (await q("SELECT * FROM car_price_guides WHERE status = 'published' ORDER BY make, model, year").catch(() => [])).map(pg.fromRow);
+}
+async function priceGuideDetail(slug) {
+  const row = await one("SELECT * FROM car_price_guides WHERE slug = ? AND status = 'published'", [String(slug)]).catch(() => null);
+  if (!row) return null;
+  const b = settings.current().bnpl;
+  return pg.detail(pg.fromRow(row), { cars: await listCars({ limit: 'all' }), all: await priceGuides(), plan: (x) => bnplPlan(x, 0, 24, 'Used'), minPrice: Number(b.minPrice) || 0 });
+}
+r.get('/car-prices', async (_req, res) => res.json({ guides: await priceGuides() }));
+r.get('/car-prices/:slug', async (req, res) => {
+  const d = await priceGuideDetail(req.params.slug);
+  if (!d) return res.status(404).json({ error: 'Price guide not found' });
+  res.json(d);
+});
+
 module.exports = r;
-Object.assign(module.exports, { sellerPage, SELLER_INDEX_MIN, bnplPlan, bnplMaxMonths, isNewCar, publicConfig, facets, listCars, carDetail, publicUser, withDealer, PUBLIC_POST_COLS });
+Object.assign(module.exports, { priceGuides, priceGuideDetail, sellerPage, SELLER_INDEX_MIN, bnplPlan, bnplMaxMonths, isNewCar, publicConfig, facets, listCars, carDetail, publicUser, withDealer, PUBLIC_POST_COLS });

@@ -1,7 +1,7 @@
 // Free tools for buyers: the VIN checker (/vin-check) and "Nigeria car market today" (/car-market-today).
 // Their written copy comes from server/lib/pagecopy.js so the server HTML and these pages match.
 import React, { useState, useRef } from 'react';
-import { Link, useApi, useApp, useTitle, useRouter, api, priceText, waLink, firstPhoto, rs, date, ContactUs } from '../lib/core.jsx';
+import { Link, useApi, useApp, useTitle, useRouter, api, priceText, waLink, firstPhoto, rs, date, ContactUs, naira, slugify } from '../lib/core.jsx';
 import { Loading } from '../components/Bits.jsx';
 import { CopySections } from '../components/Copy.jsx';
 import { VIN, MARKET } from '../../../server/lib/pagecopy.js';
@@ -111,6 +111,83 @@ export function Market() {
         </article>
       ))}</div>
       {data.note && <div className="box" style={{ marginTop: 20 }}><h2 style={{ fontSize: 20 }}>What this means for a car buyer</h2><p>{data.note}</p></div>}
+    </div>
+  );
+}
+
+// ---------- Price guides (Dec 2026): /car-prices and /car-prices/2015-toyota-camry ----------
+// The server HTML (render.js) carries the same words. Every range shows its sources and the date checked.
+const range = (r) => (r ? `${naira(r[0])} to ${naira(r[1])}` : '');
+export function PriceGuides() {
+  useTitle('Car Prices in Nigeria — Tokunbo & Nigerian Used, by Year | Korrect Cars');
+  const { data, loading } = useApi('/car-prices');
+  if (loading) return <Loading />;
+  const guides = (data && data.guides) || [];
+  const byModel = {}; for (const g of guides) (byModel[`${g.make} ${g.model}`] = byModel[`${g.make} ${g.model}`] || []).push(g);
+  return (
+    <div className="wrap sec-sm" style={{ maxWidth: 900 }}>
+      <nav className="small muted" aria-label="Breadcrumb" style={{ marginBottom: 8 }}><Link to="/">Home</Link> / Car prices</nav>
+      <h1>Car prices in Nigeria</h1>
+      <p className="lead-text">What {guides.length} popular cars cost in Nigeria by model and year, tokunbo and Nigerian used, with the sources and the date each price was checked.</p>
+      {Object.entries(byModel).map(([m, gs]) => (
+        <section key={m} style={{ marginTop: 22 }}>
+          <h2>{m} prices</h2>
+          <div className="price-list">{gs.map((g) => (
+            <Link key={g.slug} to={'/car-prices/' + g.slug} className="box price-card">
+              <b>{g.year}</b>
+              {g.tokunbo && <span className="small">Tokunbo {range(g.tokunbo)}</span>}
+              {g.used && <span className="small muted">Nigerian used {range(g.used)}</span>}
+            </Link>
+          ))}</div>
+        </section>
+      ))}
+    </div>
+  );
+}
+
+export function PriceGuide({ slug }) {
+  const { data, loading, error } = useApi('/car-prices/' + slug);
+  const d = data; const g = d && d.guide;
+  useTitle(g ? `${g.title} Price in Nigeria (${g.month}) — Tokunbo & Used | Korrect Cars` : 'Car price guide | Korrect Cars');
+  if (loading) return <Loading />;
+  if (error || !g) return <div className="wrap sec-sm"><h1>Price guide not found</h1><p><Link to="/car-prices">See all car prices</Link></p></div>;
+  const hub = `/cars/${slugify(g.make)}/${slugify(g.model)}`;
+  const sp = d.specs;
+  return (
+    <div className="wrap sec-sm" style={{ maxWidth: 860 }}>
+      <nav className="small muted" aria-label="Breadcrumb" style={{ marginBottom: 8 }}><Link to="/">Home</Link> / <Link to="/car-prices">Car prices</Link> / <Link to={hub}>{g.make} {g.model}</Link> / {g.year}</nav>
+      <div className="eyebrow">Checked {date(g.checked)}</div>
+      <h1>{g.title} price in Nigeria</h1>
+      <p className="lead-text">{d.answer}</p>
+      <div className="price-ranges">
+        {g.tokunbo && <div className="box"><div className="small muted">Tokunbo (foreign used)</div><div className="market-val">{range(g.tokunbo)}</div></div>}
+        {g.used && <div className="box"><div className="small muted">Nigerian used</div><div className="market-val">{range(g.used)}</div></div>}
+      </div>
+      <p className="small muted">Prices checked on {date(g.checked)} from {g.sources.map((x, i) => <React.Fragment key={i}>{i ? ', ' : ''}{x.url ? <a href={x.url} target="_blank" rel="nofollow noopener noreferrer">{x.name}</a> : x.name}</React.Fragment>)}.</p>
+      {g.notes && <p>{g.notes}</p>}
+      {d.pss && <section className="box" style={{ marginTop: 16 }}>
+        <h2>Pay Small Small on a {g.title}</h2>
+        <p>On a {naira(d.pss.price)} car: a deposit of about <b>{naira(d.pss.deposit)}</b>, then about <b>{naira(d.pss.monthly)} a month</b> for {d.pss.months} months (total about {naira(d.pss.total)}). Estimate only; our credit partner sets the final figures.</p>
+        <Link to="/pay-small-small" className="btn btn-line btn-sm">How Pay Small Small works</Link>
+      </section>}
+      {sp && <section style={{ marginTop: 20 }}>
+        <h2>{g.title} specs</h2>
+        <ul>
+          {sp.body && <li>Body: {sp.body}{sp.seats ? `, ${sp.seats} seats` : ''}</li>}
+          {sp.engines.map((e) => <li key={e.engine}>Engine: {e.engine} ({e.fuel}){e.gearbox ? `, ${e.gearbox}` : ''}</li>)}
+          {sp.drives.length > 0 && <li>Drive: {sp.drives.join(' or ')}</li>}
+        </ul>
+      </section>}
+      <section style={{ marginTop: 20 }}>
+        <h2>{g.make} {g.model} for sale on Korrect Cars</h2>
+        {d.stock.length ? <ul>{d.stock.map((c) => <li key={c.id}><Link to={'/cars/' + c.slug}>{c.title}</Link> — {priceText(c)}</li>)}</ul>
+          : <p>None from these years in stock right now. <Link to={hub}>See every {g.make} {g.model} for sale</Link> or <ContactUs className="">contact us</ContactUs> and we will find one.</p>}
+      </section>
+      {d.otherYears.length > 0 && <section style={{ marginTop: 20 }}>
+        <h2>Other years</h2>
+        <div className="pills">{d.otherYears.map((x) => <Link key={x.slug} to={'/car-prices/' + x.slug} className="pill">{x.year}</Link>)}</div>
+      </section>}
+      <p style={{ marginTop: 24 }}><Link to="/car-prices">All car prices</Link> · <Link to={hub}>{g.make} {g.model} for sale</Link></p>
     </div>
   );
 }

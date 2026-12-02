@@ -794,6 +794,21 @@ test('settings form: Partner dealers and Swap load as on/off, and saving the for
   assert.strictEqual((await call('PUT', '/api/admin/settings', { cookie: admin, body: { bnplMinPrice: '-5' } })).status, 400, 'no negative minimum');
   assert.strictEqual((await call('PUT', '/api/admin/settings', { cookie: admin, body: { bnplMinPrice: '7000000' } })).status, 200);
   assert.strictEqual((await call('GET', '/api/config')).json.bnpl.minPrice, 7000000);
+
+  // Price guides (Dec 2026): a range needs both ends, low ≤ high, and at least one source
+  const base = { make: 'Toyota', model: 'Avalon', year: 2012, checked: '2026-12-01', sources: [{ name: 'Test source', url: 'https://example.com/avalon' }] };
+  assert.strictEqual((await call('POST', '/api/admin/price-guides', { cookie: admin, body: { ...base } })).status, 400, 'no price range');
+  assert.strictEqual((await call('POST', '/api/admin/price-guides', { cookie: admin, body: { ...base, tokunboLow: 9000000 } })).status, 400, 'half a range');
+  assert.strictEqual((await call('POST', '/api/admin/price-guides', { cookie: admin, body: { ...base, tokunboLow: 9000000, tokunboHigh: 8000000 } })).status, 400, 'low above high');
+  assert.strictEqual((await call('POST', '/api/admin/price-guides', { cookie: admin, body: { ...base, sources: [], tokunboLow: 8000000, tokunboHigh: 9000000 } })).status, 400, 'no source');
+  const made = await call('POST', '/api/admin/price-guides', { cookie: admin, body: { ...base, tokunboLow: 8000000, tokunboHigh: 9500000 } });
+  assert.strictEqual(made.status, 201, JSON.stringify(made.json));
+  assert.strictEqual(made.json.guide.slug, '2012-toyota-avalon');
+  assert.strictEqual((await call('POST', '/api/admin/price-guides', { cookie: admin, body: { ...base, tokunboLow: 8000000, tokunboHigh: 9500000 } })).status, 409, 'one guide per model and year');
+  assert.match(await (await fetch(B + '/car-prices/2012-toyota-avalon')).text(), /<h1>2012 Toyota Avalon price in Nigeria<\/h1>/);
+  assert.strictEqual((await call('PUT', '/api/admin/price-guides/' + made.json.guide.id, { cookie: admin, body: { ...base, tokunboLow: 8000000, tokunboHigh: 9500000, status: 'draft' } })).status, 200);
+  assert.strictEqual((await fetch(B + '/car-prices/2012-toyota-avalon')).status, 404, 'a draft is not on the site');
+  assert.strictEqual((await call('DELETE', '/api/admin/price-guides/' + made.json.guide.id, { cookie: admin })).status, 200);
 });
 
 // ---------- Saved-car alerts (Nov 2026): price drop, sold (with similar cars), new photos; no repeats; switch off ----------
@@ -899,4 +914,75 @@ test('a car can be placed away from its seller (Buffy cars in Abuja on Korrect C
   assert.match(page, /View it at a partner car lot in Abuja/);
   assert.strictEqual((await call('GET', '/api/cars/' + own.slug)).json.car.lga, 'Abuja Municipal (AMAC)');
   { const db = sqlite(); db.prepare('UPDATE cars SET state = NULL, lga = NULL WHERE slug = ?').run(own.slug); db.close(); }
+});
+
+// ---------- Brand/model hubs and city pages (Dec 2026) ----------
+test('brand pages show live figures; city links appear only when stock is in 2+ states; empty cities redirect', async () => {
+  const toy = (await call('GET', '/api/cars?limit=all')).json.cars.filter((c) => c.make === 'Toyota' && c.status === 'available');
+  assert.ok(toy.length >= 2, 'test data has Toyotas');
+  const d0 = sqlite(); const was = d0.prepare('SELECT state, lga FROM cars WHERE id = ?').get(toy[0].id);
+  // All Toyotas in one state: no city links
+  d0.prepare("UPDATE cars SET state = 'Lagos', lga = NULL WHERE make = 'Toyota'").run(); d0.close();
+  const fresh = () => call('POST', '/api/enquiries', { body: {} }); // any change through the API clears the short-lived stock copy (lib/memo.js)
+  await fresh();
+  let html = await (await fetch(B + '/cars/toyota')).text();
+  assert.match(html, /<h1>Toyota for sale in Nigeria<\/h1>/);
+  assert.match(html, /Toyota cars for sale in Nigeria, ₦[\d,]+ to ₦[\d,]+\. Pay Small Small from about ₦[\d,]+ a month/);
+  assert.doesNotMatch(html, /Toyota by city/, 'one state only: no city links');
+  // Lagos holds every Toyota, so its city page names the brand page as canonical
+  html = await (await fetch(B + '/cars/toyota/lagos')).text();
+  assert.match(html, /<link rel="canonical" href="[^"]*\/cars\/toyota">/);
+  // One Toyota moves to Abuja: both cities are linked and Abuja's page stands on its own
+  const d1 = sqlite(); d1.prepare("UPDATE cars SET state = 'Abuja (FCT)' WHERE id = ?").run(toy[0].id); d1.close(); await fresh();
+  html = await (await fetch(B + '/cars/toyota')).text();
+  assert.match(html, /Toyota by city/);
+  assert.match(html, /href="\/cars\/toyota\/lagos">Toyota in Lagos<\/a>/);
+  assert.match(html, /href="\/cars\/toyota\/abuja-fct">Toyota in Abuja<\/a> \(1 for sale\)/);
+  const ab = await fetch(B + '/cars/toyota/abuja-fct');
+  assert.strictEqual(ab.status, 200);
+  html = await ab.text();
+  assert.match(html, /<h1>Toyota for sale in Abuja<\/h1>/);
+  assert.match(html, /<title>Toyota for Sale in Abuja/);
+  assert.match(html, /<link rel="canonical" href="[^"]*\/cars\/toyota\/abuja-fct">/);
+  // A model's city page; a state with no Toyota redirects to the brand; a made-up place is not found
+  const model = toy[0].model.toLowerCase().replace(/[^a-z0-9]+/g, '-');
+  assert.strictEqual((await fetch(`${B}/cars/toyota/${model}/abuja-fct`)).status, 200);
+  const empty = await fetch(B + '/cars/toyota/rivers', { redirect: 'manual' });
+  assert.strictEqual(empty.status, 301);
+  assert.strictEqual(new URL(empty.headers.get('location'), B).pathname, '/cars/toyota');
+  assert.strictEqual((await fetch(B + '/cars/toyota/atlantis')).status, 404);
+  const map = await (await fetch(B + '/sitemap.xml')).text();
+  assert.match(map, /\/cars\/toyota\/abuja-fct</);
+  assert.match(map, /\/cars\/toyota\/lagos</, 'Lagos now holds part of the stock');
+  const d2 = sqlite(); d2.prepare("UPDATE cars SET state = NULL, lga = NULL WHERE make = 'Toyota'").run(); d2.prepare('UPDATE cars SET state = ?, lga = ? WHERE id = ?').run(was.state, was.lga, toy[0].id); d2.close(); await fresh();
+});
+
+// ---------- Price guides (Dec 2026): /car-prices pages with sources, specs and live stock ----------
+test('price guide pages: researched set loaded, each with sources, date, specs and FAQ; in sitemap and llms.txt', async () => {
+  const list = (await call('GET', '/api/car-prices')).json.guides;
+  assert.ok(list.length >= 30, `at least 30 guides (got ${list.length})`);
+  for (const g of list) {
+    assert.ok(g.sources.length >= 1 && g.sources.every((x) => x.name && /^https:\/\//.test(x.url)), `${g.title} has linked sources`);
+    assert.ok(g.tokunbo || g.used, `${g.title} has a price range`);
+    for (const r of [g.tokunbo, g.used].filter(Boolean)) assert.ok(r[0] > 0 && r[0] <= r[1], `${g.title} range is low ≤ high`);
+    assert.match(g.checked, /^\d{4}-\d{2}-\d{2}$/);
+  }
+  const res = await fetch(B + '/car-prices/2014-toyota-camry');
+  assert.strictEqual(res.status, 200);
+  const html = await res.text();
+  assert.match(html, /<title>2014 Toyota Camry Price in Nigeria \(December 2026\)/);
+  assert.match(html, /<h1>2014 Toyota Camry price in Nigeria<\/h1>/);
+  assert.match(html, /tokunbo \(foreign used\)/);
+  assert.match(html, /Prices checked on <time datetime="2026-12-02">/);
+  assert.match(html, /carlots\.ng/);
+  assert.match(html, /2014 Toyota Camry specs<\/h2>.*2\.5L 4-cylinder/s, 'specs from lib/model-facts.js');
+  assert.match(html, /"@type":"FAQPage"/);
+  assert.match(html, /href="\/car-prices\/2012-toyota-camry"/, 'links to other years');
+  assert.strictEqual((await fetch(B + '/car-prices/1999-made-up-car')).status, 404);
+  const idx = await (await fetch(B + '/car-prices')).text();
+  assert.match(idx, /<h1>Car prices in Nigeria<\/h1>/);
+  assert.match(await (await fetch(B + '/sitemap.xml')).text(), /\/car-prices\/2014-toyota-camry</);
+  assert.match(await (await fetch(B + '/llms.txt')).text(), /2014 Toyota Camry price in Nigeria/);
+  // The Toyota brand page links to its price guides
+  assert.match(await (await fetch(B + '/cars/toyota')).text(), /Toyota prices by year/);
 });

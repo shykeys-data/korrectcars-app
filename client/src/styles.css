@@ -501,6 +501,12 @@ details.faq p{margin:8px 0 0;color:var(--ink2)}
 /* Market figures */
 .market-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(240px,1fr));gap:14px;margin-top:20px}
 .market-val{font:700 34px/1.05 var(--disp);margin:4px 0}
+/* Price guides (/car-prices) */
+.price-list{display:grid;grid-template-columns:repeat(auto-fill,minmax(200px,1fr));gap:12px}
+.price-card{display:flex;flex-direction:column;gap:4px;text-decoration:none;color:inherit}
+.price-card b{font:800 24px/1 var(--disp)}
+.price-ranges{display:grid;grid-template-columns:repeat(auto-fit,minmax(240px,1fr));gap:14px;margin:16px 0 8px}
+.price-ranges .market-val{font-size:28px}
 /* Car inspection notes */
 .inspect{margin-top:20px}
 .inspect h2{font-size:22px;margin:0 0 4px}

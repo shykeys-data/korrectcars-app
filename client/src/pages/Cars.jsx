@@ -1,7 +1,7 @@
 // Cars for sale: the stock list with filters (make, model, year, body, budget, sort), saved searches and Compare.
 // The car page is in CarDetail.jsx and the Pay Small Small page in PaySmallSmall.jsx (re-exported below).
 import React, { useState, useEffect, useMemo } from 'react';
-import { Link, useRouter, useApi, useApp, useTitle, naira, hasPrice, priceText, priced, waLink, slugify, useLocalList, bnpl, bnplFrom, firstPhoto, api, rs, track, beacon } from '../lib/core.jsx';
+import { Link, useRouter, useApi, useApp, useTitle, naira, hasPrice, priceText, priced, waLink, slugify, useLocalList, bnpl, bnplFrom, bnplMinPrice, firstPhoto, api, rs, track, beacon } from '../lib/core.jsx';
 import { CarCard, Loading, SellerBadge } from '../components/Bits.jsx';
 import { pages as categoryPages } from '../../../server/lib/categories.js';
 import { recommended } from '../lib/rank.js';
@@ -25,7 +25,10 @@ function applyFilters(all, f, cat) {
   return cars.filter((c) => c.status !== 'sold').concat(cars.filter((c) => c.status === 'sold'));
 }
 
-export function Inventory({ makeSlug, modelSlug, category }) {
+// "Abuja (FCT)" reads as "Abuja" in headings and links (same as server/lib/hubs.js)
+const placeName = (s) => String(s || '').replace(/\s*\(FCT\)\s*$/i, '');
+
+export function Inventory({ makeSlug, modelSlug, stateSlug, category }) {
   const { query, go } = useRouter();
   const { cfg } = useApp();
   const list = useApi('/cars?limit=all');
@@ -35,10 +38,13 @@ export function Inventory({ makeSlug, modelSlug, category }) {
   // make and model come from the page address (/cars/toyota/camry), the rest from ?query
   const makeFromSlug = makeSlug ? (all.find((c) => slugify(c.make) === makeSlug) || {}).make || '' : '';
   const modelFromSlug = modelSlug ? (all.find((c) => c.make === makeFromSlug && slugify(c.model) === modelSlug) || {}).model || '' : '';
+  // City pages: /cars/toyota/lagos (the second part is a state, not a model) and /cars/toyota/camry/lagos
+  const citySlug = stateSlug || (modelSlug && !modelFromSlug ? modelSlug : '');
+  const stateFromSlug = citySlug ? (all.find((c) => c.state && slugify(c.state) === citySlug) || {}).state || '' : '';
   const f = {
     make: makeFromSlug || query.get('make') || '', model: modelFromSlug || query.get('model') || '',
     body: query.get('body') || '', condition: query.get('condition') || '', maxPrice: query.get('maxPrice') || '',
-    yearMin: query.get('yearMin') || '', yearMax: query.get('yearMax') || '', state: query.get('state') || '', lga: query.get('lga') || '', verified: query.get('verified') || '', dealer: query.get('dealer') || '', sort: query.get('sort') || (category && category.sort) || 'recommended'
+    yearMin: query.get('yearMin') || '', yearMax: query.get('yearMax') || '', state: stateFromSlug || query.get('state') || '', lga: query.get('lga') || '', verified: query.get('verified') || '', dealer: query.get('dealer') || '', sort: query.get('sort') || (category && category.sort) || 'recommended'
   };
   const defaultSort = (category && category.sort) || 'recommended';
   const setF = (patch) => {
@@ -48,8 +54,9 @@ export function Inventory({ makeSlug, modelSlug, category }) {
     // Body type follows make/model: drop a body type the chosen make/model doesn't come in
     if (('make' in patch || 'model' in patch) && n.body && !all.some((c) => c.body === n.body && (!n.make || c.make === n.make) && (!n.model || c.model === n.model))) n.body = '';
     // On a category page (/cars/suv) make and model go in the query, so the visitor stays in the category
-    const rest = Object.entries({ ...(category ? { make: n.make, model: n.model } : {}), body: n.body, condition: n.condition, maxPrice: n.maxPrice, yearMin: n.yearMin, yearMax: n.yearMax, state: n.state, lga: n.lga, verified: n.verified, dealer: n.dealer, sort: n.sort === defaultSort ? '' : n.sort }).filter(([, v]) => v);
-    const base = category ? `/cars/${category.slug}` : n.make ? `/cars/${slugify(n.make)}${n.model ? '/' + slugify(n.model) : ''}` : '/cars';
+    const statePath = !category && n.make && n.state; // a brand or model with a state lives at /cars/toyota(/camry)/lagos
+    const rest = Object.entries({ ...(category ? { make: n.make, model: n.model } : {}), body: n.body, condition: n.condition, maxPrice: n.maxPrice, yearMin: n.yearMin, yearMax: n.yearMax, state: statePath ? '' : n.state, lga: n.lga, verified: n.verified, dealer: n.dealer, sort: n.sort === defaultSort ? '' : n.sort }).filter(([, v]) => v);
+    const base = category ? `/cars/${category.slug}` : n.make ? `/cars/${slugify(n.make)}${n.model ? '/' + slugify(n.model) : ''}${statePath ? '/' + slugify(n.state) : ''}` : '/cars';
     go(base + (rest.length ? '?' + new URLSearchParams(rest) : ''), { replace: true, keepScroll: true });
   };
   // Re-shuffle only when the stock or the filters change, not on every redraw
@@ -68,7 +75,25 @@ export function Inventory({ makeSlug, modelSlug, category }) {
     return () => clearTimeout(t);
   }, [fKey, !!list.data, category && category.slug]); // eslint-disable-line react-hooks/exhaustive-deps
   const subject = f.model ? `${f.make} ${f.model}` : f.make;
-  const place = f.lga ? `${f.lga}, ${f.state}` : f.state || 'Nigeria';
+  const place = f.lga ? `${f.lga}, ${placeName(f.state)}` : placeName(f.state) || 'Nigeria';
+  // Brand and model hubs (Dec 2026): live count, price range and Pay Small Small figure, and links to the cities
+  // that have this brand or model (only when its cars are in 2+ states). Same rules as server/lib/hubs.js.
+  const hub = useMemo(() => {
+    if (category || !f.make) return null;
+    const hubCars = all.filter((c) => c.status === 'available' && c.make === f.make && (!f.model || c.model === f.model));
+    const n = {}; for (const c of hubCars) if (c.state) n[c.state] = (n[c.state] || 0) + 1;
+    const cities = Object.entries(n).map(([state, count]) => ({ state, count })).sort((a, b) => b.count - a.count || placeName(a.state).localeCompare(placeName(b.state)));
+    const here = f.state ? hubCars.filter((c) => c.state === f.state) : hubCars;
+    const prices = here.map((c) => Number(c.price) || 0).filter((x) => x > 0);
+    const min = bnplMinPrice(cfg); const ok = prices.filter((x) => x >= min);
+    const from = ok.length ? bnplFrom(Math.min(...ok), cfg) : null;
+    return { path: `/cars/${slugify(f.make)}${f.model ? '/' + slugify(f.model) : ''}`, cities, count: here.length, lo: prices.length ? Math.min(...prices) : 0, hi: prices.length ? Math.max(...prices) : 0, monthly: from ? from.monthly : 0, carPrice: ok.length ? Math.min(...ok) : 0, months: from ? from.months : 0 };
+  }, [all, f.make, f.model, f.state, category, cfg]); // eslint-disable-line react-hooks/exhaustive-deps
+  // Price guides of this brand or model ("2015 Toyota Camry price in Nigeria")
+  const guidesApi = useApi(!category && f.make ? '/car-prices' : null);
+  const guideLinks = ((guidesApi.data && guidesApi.data.guides) || []).filter((g) => g.make === f.make && (!f.model || g.model === f.model));
+  const hubText = hub && hub.count ? `${hub.count} ${subject} ${hub.count === 1 ? 'car' : 'cars'} for sale in ${placeName(f.state) || 'Nigeria'}${hub.lo ? (hub.lo === hub.hi ? ` at ${naira(hub.lo)}` : `, ${naira(hub.lo)} to ${naira(hub.hi)}`) : ''}.` : '';
+  const hubPss = hub && hub.monthly ? `Pay Small Small from about ${naira(hub.monthly)} a month (estimate on a ${naira(hub.carPrice)} car, minimum deposit, ${hub.months} months).` : '';
   const heading = category ? (subject ? `${subject}: ${category.h1.replace(/ in Nigeria$/, '')}` : category.h1) : subject ? `${subject} for sale in ${place}` : `Cars for sale in ${place}`;
   // The browser title says the same as the H1, place included (a Lagos filter must not leave "Nigeria" in the title)
   useTitle(category ? `${subject ? `${subject}: ` : ''}${category.h1} — Prices & Pay Small Small | Korrect Cars` : subject ? `${subject} for Sale in ${place} — Prices & Pay Small Small | Korrect Cars` : `Cars for Sale in ${place} — Tokunbo & Foreign Used | Korrect Cars`);
@@ -120,6 +145,14 @@ export function Inventory({ makeSlug, modelSlug, category }) {
         <nav className="small muted" aria-label="Breadcrumb" style={{ marginBottom: 8 }}><Link to="/">Home</Link> / <Link to="/cars">Cars for sale</Link>{category && <> / <Link to={'/cars/' + category.slug}>{category.name}</Link></>}{!category && f.make && <> / <Link to={'/cars/' + slugify(f.make)}>{f.make}</Link></>}{!category && f.model && <> / {f.model}</>}</nav>
         <h1>{heading}</h1>
         <p className="muted" style={{ marginTop: -4 }}>{category ? category.intro : 'Cars from Korrect Cars in Lagos and checked sellers across Nigeria · filter by state'}</p>
+        {hubText && <p className="hub-sum" style={{ margin: '4px 0 10px' }}><b>{hubText}</b>{hubPss && <> {hubPss} <Link to="/pay-small-small">How Pay Small Small works</Link></>}</p>}
+        {hub && hub.cities.length >= 2 && <nav className="cat-links" aria-label={`${subject} by city`}>
+          <Link to={hub.path} className={'pill' + (!f.state ? ' on' : '')}>All of Nigeria</Link>
+          {hub.cities.map((x) => <Link key={x.state} to={`${hub.path}/${slugify(x.state)}`} className={'pill' + (f.state === x.state ? ' on' : '')} aria-current={f.state === x.state ? 'page' : undefined}>{subject} in {placeName(x.state)}<span className="n">{x.count}</span></Link>)}
+        </nav>}
+        {guideLinks.length > 0 && <><div className="small muted" style={{ margin: '12px 0 6px', fontWeight: 600 }}>{subject} prices by year</div><nav className="cat-links" aria-label={`${subject} prices by year`}>
+          {guideLinks.map((g) => <Link key={g.slug} to={'/car-prices/' + g.slug} className="pill">{f.model ? g.year : `${g.model} ${g.year}`}</Link>)}
+        </nav></>}
         {catLinks.length > 1 && <nav className="cat-links" aria-label="Browse by category">
           <Link to="/cars" className={'pill' + (!category ? ' on' : '')}>All cars</Link>
           {catLinks.map(([c, n]) => <Link key={c.slug} to={'/cars/' + c.slug} className={'pill' + (category && category.slug === c.slug ? ' on' : '')} aria-current={category && category.slug === c.slug ? 'page' : undefined}>{c.name}<span className="n">{n}</span></Link>)}

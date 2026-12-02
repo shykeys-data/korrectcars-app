@@ -26,7 +26,7 @@ const Blog = part(content, 'Blog'), Post = part(content, 'Post'), Page = part(co
 const SellerPage = part(() => import('./pages/Seller.jsx'), 'SellerPage');
 const BoostPlans = part(() => import('./pages/BoostPlans.jsx'), 'BoostPlans');
 const tools = () => import('./pages/Tools.jsx');
-const VinCheck = part(tools, 'VinCheck'), Market = part(tools, 'Market');
+const VinCheck = part(tools, 'VinCheck'), Market = part(tools, 'Market'), PriceGuides = part(tools, 'PriceGuides'), PriceGuide = part(tools, 'PriceGuide');
 const PaySmallSmall = part(() => import('./pages/PaySmallSmall.jsx'), 'PaySmallSmall');
 const Admin = lazy(() => import('./pages/Admin.jsx'));
 // Partner dealer pages: their own bundle, loaded only when a dealer opens them
@@ -52,7 +52,8 @@ function Routes() {
   let m;
   if (path === '/') return <Home />;
   if (path === '/cars') return <Inventory />;
-  if ((m = match('/cars/:make/:model', path))) return <Inventory makeSlug={m.make} modelSlug={m.model} />;
+  if ((m = match('/cars/:make/:model/:state', path))) return <Inventory makeSlug={m.make} modelSlug={m.model} stateSlug={m.state} />; // /cars/toyota/camry/lagos
+  if ((m = match('/cars/:make/:model', path))) return <Inventory makeSlug={m.make} modelSlug={m.model} />; // a model, or a city (/cars/toyota/lagos)
   if ((m = match('/cars/:slug', path)) && bySlug(m.slug)) return <Inventory key={m.slug} category={bySlug(m.slug)} />; // /cars/suv, /cars/under-20-million…
   if ((m = match('/cars/:slug', path))) return <CarOrMake slug={m.slug} />;
   if (path === '/compare') return <Compare />;
@@ -83,6 +84,8 @@ function Routes() {
   if (path === '/contact') return <Contact />;
   if (path === '/vin-check') return <VinCheck />;
   if (path === '/car-market-today') return <Market />;
+  if (path === '/car-prices') return <PriceGuides />;
+  if ((m = match('/car-prices/:slug', path))) return <PriceGuide key={m.slug} slug={m.slug} />;
   if (ADMIN_PATH && path === ADMIN_PATH) return <Suspense fallback={<div className="loading">Loading…</div>}><Admin /></Suspense>;
   return <NotFound />;
 }
