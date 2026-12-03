@@ -986,3 +986,19 @@ test('price guide pages: researched set loaded, each with sources, date, specs a
   // The Toyota brand page links to its price guides
   assert.match(await (await fetch(B + '/cars/toyota')).text(), /Toyota prices by year/);
 });
+
+// Category and budget pages (Dec 2026): offered to Google only with 10+ cars in stock; thinner ones are noindex and
+// left out of the sitemap, so a small stock doesn't produce many near-identical lists
+test('category and budget pages: indexed only from 10 cars in stock', async () => {
+  const cats = require('../server/lib/categories');
+  assert.strictEqual(cats.MIN_INDEX, 10);
+  const stock = (await call('GET', '/api/cars?limit=all')).json.cars.filter((c) => c.status === 'available');
+  const map = await (await fetch(B + '/sitemap.xml')).text();
+  for (const c of cats.pages()) {
+    const n = stock.filter(c.test).length;
+    const html = await (await fetch(`${B}/cars/${c.slug}`)).text();
+    const hidden = /<meta name="robots" content="noindex/.test(html);
+    assert.strictEqual(hidden, n < 10, `/cars/${c.slug} with ${n} cars: noindex should be ${n < 10}`);
+    assert.strictEqual(map.includes(`/cars/${c.slug}<`), n >= 10, `/cars/${c.slug} with ${n} cars in the sitemap: ${n >= 10}`);
+  }
+});

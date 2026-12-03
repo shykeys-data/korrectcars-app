@@ -31,7 +31,8 @@ const CATEGORIES = [
   { slug: 'electric-hybrid', faq: 'How much is an electric or hybrid car in Nigeria?', name: 'Electric & hybrid', h1: 'Electric and hybrid cars for sale in Nigeria', intro: 'Electric and hybrid cars that save fuel, for sale across Nigeria.', test: isElectric, sort: 'recommended' }
 ];
 const MIN_HOME = 3; // a homepage row shows only when this many cars are available in it
-const MIN_INDEX = 3; // a category page is offered to Google (and listed in the sitemap) only with this many cars in stock; thinner pages still open but are noindex
+const MIN_INDEX = 10; // a category or budget page is offered to Google (and listed in the sitemap) only with this many cars in stock; thinner pages still open
+// for buyers but are noindex, so a small stock doesn't produce many near-identical lists (raised from 3, Dec 2026). They return to search by themselves once they fill up.
 
 const bySlug = (slug) => CATEGORIES.find((c) => c.slug === slug && c.page !== false) || null;
 const pages = () => CATEGORIES.filter((c) => c.page !== false);
