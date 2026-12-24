@@ -143,13 +143,13 @@ app.use('/api', api);
 // ---------- Sitemap ----------
 app.get('/sitemap.xml', async (_req, res, next) => {
   try {
-    const cars = await db.q("SELECT slug, title, photos, updated_at FROM cars WHERE status IN ('available','sold')");
+    // Sold cars keep their pages for visitors but stay out of the sitemap (thin content, see render.js)
+    const cars = await db.q("SELECT slug, title, photos, updated_at FROM cars WHERE status = 'available'");
     const posts = await db.q("SELECT slug, published_at FROM posts WHERE status = 'published'");
     const xml = (x) => String(x).replace(/&/g, '&amp;').replace(/</g, '&lt;');
     const d = (x) => (x ? new Date(String(x).replace(' ', 'T') + (String(x).includes('Z') ? '' : 'Z')).toISOString().slice(0, 10) : '');
     const { slugify } = require('./render');
-    const mm = await db.q("SELECT DISTINCT make, model FROM cars WHERE status IN ('available','sold')");
-    const makePages = [...new Set(mm.map((x) => '/cars/' + slugify(x.make)))].concat(mm.map((x) => `/cars/${slugify(x.make)}/${slugify(x.model)}`));
+
     // Category pages (/cars/suv…) that have at least one car in stock
     const stock = await require('./routes/public').listCars({ limit: 'all' });
     const catLib = require('./lib/categories');
@@ -157,7 +157,9 @@ app.get('/sitemap.xml', async (_req, res, next) => {
     // cities that hold part of it (a city with all of a brand's cars would copy the brand page). See lib/hubs.js.
     const hubsLib = require('./lib/hubs'); const groups = {};
     for (const c of stock.filter((x) => x.status === 'available')) for (const h of ['/cars/' + slugify(c.make), `/cars/${slugify(c.make)}/${slugify(c.model)}`]) (groups[h] = groups[h] || []).push(c);
-    const cityPages = Object.entries(groups).flatMap(([h, cs]) => { const sm = hubsLib.summary(cs); return hubsLib.showCities(sm) ? sm.cities.filter((x) => x.count < sm.count).map((x) => `${h}/${x.slug}`) : []; });
+    const cityPages = Object.entries(groups).flatMap(([h, cs]) => { const sm = hubsLib.summary(cs); return hubsLib.showCities(sm) ? sm.cities.filter((x) => x.count < sm.count && x.count >= hubsLib.MIN_INDEX).map((x) => `${h}/${x.slug}`) : []; });
+    // Brand and model pages only with enough cars for sale (hubs.MIN_INDEX); thinner ones are noindex
+    const makePages = Object.entries(groups).filter(([, cs]) => cs.length >= hubsLib.MIN_INDEX).map(([h]) => h);
     // Price guides (Dec 2026): the index and one page per published model + year
     const guides = await require('./routes/public').priceGuides();
     const guidePages = guides.length ? ['/car-prices', ...guides.map((g) => '/car-prices/' + g.slug)] : [];

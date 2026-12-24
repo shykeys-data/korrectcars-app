@@ -215,7 +215,9 @@ async function renderPage(req, nonce) {
   const p = req.path.replace(/\/+$/, '') || '/';
   let meta = { ...DEFAULT, url: config.siteUrl + (p === '/' ? '/' : p) };
   const isAdmin = !!config.adminPath && p === config.adminPath;
-  let body = ''; let status = 200; let noindex = NOINDEX.test(p) || isAdmin; let known = isAdmin;
+  let body = ''; let status = 200; let noindex = NOINDEX.test(p) || isAdmin;
+  // Thin pages (a hub with under 3 cars for sale, a sold car) stay out of search results and get no ads, but Google still follows their links
+  let thin = false; let known = isAdmin;
   const ld = [];
   let preload = '';
   const boot = { '/config': isAdmin ? { ...pub.publicConfig(), adminPath: config.adminPath } : pub.publicConfig(), '/auth/me': { user: req.user ? await pub.withDealer(pub.publicUser(req.user, req.mfa)) : null } };
@@ -310,10 +312,11 @@ async function renderPage(req, nonce) {
       const stockHtml = d.stock.length ? `<h2>${esc(g.make)} ${esc(g.model)} for sale on Korrect Cars</h2><ul>` + d.stock.map((c) => `<li><a href="/cars/${esc(c.slug)}">${esc(c.title)}</a> — ${esc(priceText(c))}</li>`).join('') + '</ul>' : `<h2>${esc(g.make)} ${esc(g.model)} for sale</h2><p>None from these years in stock right now. <a href="${hub}">See every ${esc(g.make)} ${esc(g.model)} for sale</a> or WhatsApp us and we will find one.</p>`;
       const srcHtml = `<p>Prices checked on <time datetime="${esc(g.checked)}">${esc(g.checked)}</time> from: ${g.sources.map((x) => (x.url ? `<a href="${esc(x.url)}" rel="nofollow">${esc(x.name)}</a>` : esc(x.name))).join(', ')}.</p>`;
       const years = d.otherYears.length ? `<h2>Other years</h2><ul>` + d.otherYears.map((x) => `<li><a href="/car-prices/${esc(x.slug)}">${esc(x.title)} price in Nigeria</a></li>`).join('') + '</ul>' : '';
+      const moreHtml = (list) => (list || []).map((x) => `<h2>${esc(x.h2)}</h2>` + (x.p || []).map((t) => `<p>${esc(t)}</p>`).join('') + (x.li ? '<ul>' + x.li.map((t) => `<li>${esc(t)}</li>`).join('') + '</ul>' : '')).join('');
       const q1 = `How much is a ${g.title} in Nigeria?`; const q2 = `Can I pay small small for a ${g.title}?`;
       const a2 = d.pss ? `Yes. Through our credit partners, a ${naira(d.pss.price)} ${g.title} works out at about ${naira(d.pss.deposit)} deposit and ${naira(d.pss.monthly)} a month for ${d.pss.months} months. Estimate only.` : `Pay Small Small on Korrect Cars starts from ${naira(d.minPrice)}, so a ${g.title} at these prices is a cash buy. You can also swap your car.`;
       body = `<h1>${esc(g.title)} price in Nigeria</h1><p>${esc(d.answer)}</p><table><tbody>${row('Tokunbo (foreign used)', g.tokunbo)}${row('Nigerian used', g.used)}</tbody></table>${srcHtml}`
-        + (g.notes ? `<p>${esc(g.notes)}</p>` : '') + pssHtml + specHtml + stockHtml + years + `<h2>${esc(q1)}</h2><p>${esc(d.answer)}</p><h2>${esc(q2)}</h2><p>${esc(a2)}</p><p><a href="/car-prices">All car prices</a> · <a href="${hub}">${esc(g.make)} ${esc(g.model)} for sale</a></p>`;
+        + (g.notes ? `<p>${esc(g.notes)}</p>` : '') + moreHtml(d.more.slice(0, 2)) + pssHtml + specHtml + moreHtml(d.more.slice(2)) + stockHtml + years + `<h2>${esc(q1)}</h2><p>${esc(d.answer)}</p><h2>${esc(q2)}</h2><p>${esc(a2)}</p><p><a href="/car-prices">All car prices</a> · <a href="${hub}">${esc(g.make)} ${esc(g.model)} for sale</a></p>`;
       ld.push(crumbsLd([['Car prices', '/car-prices'], [`${g.make} ${g.model}`, hub], [String(g.year), '/car-prices/' + g.slug]]), faqLd([[q1, d.answer], [q2, a2]]));
     }
   }
@@ -331,6 +334,7 @@ async function renderPage(req, nonce) {
     const hubSum = hubs.summary(hubCars, { minPrice: require('./lib/settings').current().bnpl.minPrice || 0, plan: (x) => pub.bnplPlan(x, 0, 24) });
     const sum = rc.state ? hubs.summary(cars, { minPrice: require('./lib/settings').current().bnpl.minPrice || 0, plan: (x) => pub.bnplPlan(x, 0, 24) }) : hubSum;
     if (rc.state && sum.count === hubSum.count) meta.url = config.siteUrl + hubPath;
+    if (sum.count < hubs.MIN_INDEX) thin = true;
     const place = rc.state ? hubs.placeName(rc.state) : 'Nigeria';
     const q = `How much is a ${subject} in ${place}?`;
     const a = priceAnswer(subject, cars);
@@ -373,6 +377,7 @@ async function renderPage(req, nonce) {
       // Every car's search description leads with its price and Pay Small Small figure; old imported wording ("BNPL") is updated
       const extra = strip(car.seo_desc || car.description).replace(/\bBNPL\b/g, 'pay small small');
       const sold = car.status === 'sold';
+      if (sold) thin = true;
       // A sold car keeps its page (it still gets found on Google), but sends the visitor on to similar cars in stock.
       // Descriptions are built from whole sentences, most important first, so the cut never lands mid-thought.
       const desc = sold
@@ -528,7 +533,7 @@ async function renderPage(req, nonce) {
     `<title>${esc(meta.title)}</title>`,
     preload,
     `<meta name="description" content="${esc(meta.desc)}">`,
-    noindex ? '<meta name="robots" content="noindex, nofollow">' : `<link rel="canonical" href="${esc(meta.url)}">`,
+    noindex ? '<meta name="robots" content="noindex, nofollow">' : thin ? '<meta name="robots" content="noindex, follow">' : `<link rel="canonical" href="${esc(meta.url)}">`,
     `<meta property="og:type" content="${meta.type || 'website'}">`, '<meta property="og:site_name" content="Korrect Cars">',
     `<meta property="og:title" content="${esc(meta.title)}">`, `<meta property="og:description" content="${esc(meta.desc)}">`,
     `<meta property="og:url" content="${esc(meta.url)}">`, `<meta property="og:image" content="${esc(img)}">`,
@@ -538,8 +543,8 @@ async function renderPage(req, nonce) {
     // Analytics and ads load after the page has shown (first scroll, tap or key, or 3.5 s after load), so their
     // ~400 KB of scripts never slow the first view. Page views are queued in dataLayer until gtag arrives.
     // Cookie choice (Google Consent Mode): "Decline" on the cookie bar turns off analytics cookies and personalised ads
-    (config.gaId && !staff) || (config.adsenseClient && !noindex) ? `<script nonce="${nonce}">window.dataLayer=window.dataLayer||[];function gtag(){dataLayer.push(arguments);}var kcC=null;try{kcC=localStorage.getItem('kc_consent');}catch(e){}var kcD=kcC==='no'?'denied':'granted';gtag('consent','default',{ad_storage:kcD,ad_user_data:kcD,ad_personalization:kcD,analytics_storage:kcD});${kcNpa}${config.gaId && !staff ? `gtag('js',new Date());gtag('config','${esc(config.gaId)}');` : ''}</script>` : '',
-    (config.gaId && !staff) || (config.adsenseClient && !noindex) ? `<script nonce="${nonce}">(function(){var done=false,urls=${json([config.gaId && !staff ? 'https://www.googletagmanager.com/gtag/js?id=' + config.gaId : null, config.adsenseClient && !noindex ? 'https://pagead2.googlesyndication.com/pagead/js/adsbygoogle.js?client=' + config.adsenseClient : null].filter(Boolean))};
+    (config.gaId && !staff) || (config.adsenseClient && !noindex && !thin) ? `<script nonce="${nonce}">window.dataLayer=window.dataLayer||[];function gtag(){dataLayer.push(arguments);}var kcC=null;try{kcC=localStorage.getItem('kc_consent');}catch(e){}var kcD=kcC==='no'?'denied':'granted';gtag('consent','default',{ad_storage:kcD,ad_user_data:kcD,ad_personalization:kcD,analytics_storage:kcD});${kcNpa}${config.gaId && !staff ? `gtag('js',new Date());gtag('config','${esc(config.gaId)}');` : ''}</script>` : '',
+    (config.gaId && !staff) || (config.adsenseClient && !noindex && !thin) ? `<script nonce="${nonce}">(function(){var done=false,urls=${json([config.gaId && !staff ? 'https://www.googletagmanager.com/gtag/js?id=' + config.gaId : null, config.adsenseClient && !noindex && !thin ? 'https://pagead2.googlesyndication.com/pagead/js/adsbygoogle.js?client=' + config.adsenseClient : null].filter(Boolean))};
 function go(){if(done)return;done=true;urls.forEach(function(u){var s=document.createElement('script');s.async=true;s.src=u;if(/googlesyndication/.test(u))s.crossOrigin='anonymous';document.head.appendChild(s);});}
 ['scroll','pointerdown','keydown','touchstart'].forEach(function(e){addEventListener(e,go,{once:true,passive:true});});
 addEventListener('load',function(){setTimeout(go,3500);});})();</script>` : '',

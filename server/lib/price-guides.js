@@ -3,6 +3,7 @@
 // specs (lib/model-facts.js), a Pay Small Small estimate and the matching cars for sale on Korrect Cars.
 // Nothing on these pages is guessed: a range without a source is refused by the validator.
 const { generation } = require('./model-facts');
+const content = require('./price-guide-content');
 
 const slugify = (s) => String(s || '').toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '');
 const slugFor = (g) => `${Number(g.year)}-${slugify(g.make)}-${slugify(g.model)}`;
@@ -49,7 +50,7 @@ function detail(g, { cars = [], all = [], plan = null, minPrice = 0 } = {}) {
   const pss = plan && mid && mid >= minPrice ? { price: mid, ...plan(mid) } : null;
   const otherYears = all.filter((x) => x.make === g.make && x.model === g.model && x.year !== g.year && x.status === 'published').sort((a, b) => a.year - b.year)
     .map((x) => ({ slug: x.slug, year: x.year, title: x.title }));
-  return { guide: g, answer: answer(g), specs: specs(g), stock: stockFor(g, cars), pss, minPrice, otherYears };
+  return { guide: g, answer: answer(g), specs: specs(g), stock: stockFor(g, cars), pss, minPrice, otherYears, more: content.sections(g, all) };
 }
 
 module.exports = { slugFor, slugify, fromRow, answer, specs, stockFor, detail, monthOf, naira };

@@ -943,7 +943,9 @@ test('brand pages show live figures; city links appear only when stock is in 2+ 
   html = await ab.text();
   assert.match(html, /<h1>Toyota for sale in Abuja<\/h1>/);
   assert.match(html, /<title>Toyota for Sale in Abuja/);
-  assert.match(html, /<link rel="canonical" href="[^"]*\/cars\/toyota\/abuja-fct">/);
+  // One car is too thin for Google (hubs.MIN_INDEX): visitors see the page, search engines are told not to index it
+  assert.match(html, /<meta name="robots" content="noindex, follow">/);
+  assert.doesNotMatch(html, /pagead2\.googlesyndication/, 'no ads on thin pages');
   // A model's city page; a state with no Toyota redirects to the brand; a made-up place is not found
   const model = toy[0].model.toLowerCase().replace(/[^a-z0-9]+/g, '-');
   assert.strictEqual((await fetch(`${B}/cars/toyota/${model}/abuja-fct`)).status, 200);
@@ -952,8 +954,8 @@ test('brand pages show live figures; city links appear only when stock is in 2+ 
   assert.strictEqual(new URL(empty.headers.get('location'), B).pathname, '/cars/toyota');
   assert.strictEqual((await fetch(B + '/cars/toyota/atlantis')).status, 404);
   const map = await (await fetch(B + '/sitemap.xml')).text();
-  assert.match(map, /\/cars\/toyota\/abuja-fct</);
-  assert.match(map, /\/cars\/toyota\/lagos</, 'Lagos now holds part of the stock');
+  assert.doesNotMatch(map, /\/cars\/toyota\/abuja-fct</, 'a city with under 3 cars stays out of the sitemap');
+  assert.strictEqual(/\/cars\/toyota\/lagos</.test(map), toy.length - 1 >= 3, 'Lagos is listed only with 3 or more cars');
   const d2 = sqlite(); d2.prepare("UPDATE cars SET state = NULL, lga = NULL WHERE make = 'Toyota'").run(); d2.prepare('UPDATE cars SET state = ?, lga = ? WHERE id = ?').run(was.state, was.lga, toy[0].id); d2.close(); await fresh();
 });
 
@@ -978,6 +980,13 @@ test('price guide pages: researched set loaded, each with sources, date, specs a
   assert.match(html, /2014 Toyota Camry specs<\/h2>.*2\.5L 4-cylinder/s, 'specs from lib/model-facts.js');
   assert.match(html, /"@type":"FAQPage"/);
   assert.match(html, /href="\/car-prices\/2012-toyota-camry"/, 'links to other years');
+  // Buying advice (lib/price-guide-content.js) makes each guide a full page, not a bare price (AdSense, Dec 2026)
+  assert.match(html, /<h2>What you get in a 2014 Toyota Camry<\/h2>.*seventh generation \(XV50\)/s);
+  assert.match(html, /<h2>2014 Toyota Camry price against other years<\/h2>/);
+  assert.match(html, /<h2>What to check before you buy a 2014 Toyota Camry<\/h2>/);
+  assert.match(html, /<h2>Running a Toyota Camry in Nigeria<\/h2>/);
+  const words = html.replace(/<script[\s\S]*?<\/script>/g, '').replace(/<[^>]+>/g, ' ').split(/\s+/).filter(Boolean).length;
+  assert.ok(words > 650, `guide page has ${words} words`);
   assert.strictEqual((await fetch(B + '/car-prices/1999-made-up-car')).status, 404);
   const idx = await (await fetch(B + '/car-prices')).text();
   assert.match(idx, /<h1>Car prices in Nigeria<\/h1>/);

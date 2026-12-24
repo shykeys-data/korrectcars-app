@@ -38,4 +38,7 @@ function summary(cars, { minPrice = 0, plan = undefined } = {}) {
 // City links appear only when the stock is spread over 2+ states
 const showCities = (s) => s.cities.length >= 2;
 
-module.exports = { slugify, stateBySlug, placeName, cities, summary, showCities };
+// A brand, model or city page goes to Google (and gets ads) only with this many cars for sale; fewer is thin content
+const MIN_INDEX = 3;
+
+module.exports = { slugify, stateBySlug, placeName, cities, summary, showCities, MIN_INDEX };

@@ -145,6 +145,17 @@ export function PriceGuides() {
   );
 }
 
+// Buying advice sections under each price guide (server/lib/price-guide-content.js)
+function GuideMore({ list }) {
+  return list.map((x) => (
+    <section key={x.h2} style={{ marginTop: 20 }}>
+      <h2>{x.h2}</h2>
+      {(x.p || []).map((t, i) => <p key={i}>{t}</p>)}
+      {x.li && <ul>{x.li.map((t, i) => <li key={i}>{t}</li>)}</ul>}
+    </section>
+  ));
+}
+
 export function PriceGuide({ slug }) {
   const { data, loading, error } = useApi('/car-prices/' + slug);
   const d = data; const g = d && d.guide;
@@ -165,6 +176,7 @@ export function PriceGuide({ slug }) {
       </div>
       <p className="small muted">Prices checked on {date(g.checked)} from {g.sources.map((x, i) => <React.Fragment key={i}>{i ? ', ' : ''}{x.url ? <a href={x.url} target="_blank" rel="nofollow noopener noreferrer">{x.name}</a> : x.name}</React.Fragment>)}.</p>
       {g.notes && <p>{g.notes}</p>}
+      <GuideMore list={(d.more || []).slice(0, 2)} />
       {d.pss && <section className="box" style={{ marginTop: 16 }}>
         <h2>Pay Small Small on a {g.title}</h2>
         <p>On a {naira(d.pss.price)} car: a deposit of about <b>{naira(d.pss.deposit)}</b>, then about <b>{naira(d.pss.monthly)} a month</b> for {d.pss.months} months (total about {naira(d.pss.total)}). Estimate only; our credit partner sets the final figures.</p>
@@ -178,6 +190,7 @@ export function PriceGuide({ slug }) {
           {sp.drives.length > 0 && <li>Drive: {sp.drives.join(' or ')}</li>}
         </ul>
       </section>}
+      <GuideMore list={(d.more || []).slice(2)} />
       <section style={{ marginTop: 20 }}>
         <h2>{g.make} {g.model} for sale on Korrect Cars</h2>
         {d.stock.length ? <ul>{d.stock.map((c) => <li key={c.id}><Link to={'/cars/' + c.slug}>{c.title}</Link> — {priceText(c)}</li>)}</ul>
