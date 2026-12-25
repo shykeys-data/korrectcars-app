@@ -7,8 +7,10 @@
 ![MySQL](https://img.shields.io/badge/MySQL-4479A1?logo=mysql&logoColor=white)
 ![TypeScript checked](https://img.shields.io/badge/TypeScript-checked-3178C6?logo=typescript&logoColor=white)
 ![Playwright](https://img.shields.io/badge/Playwright-e2e-2EAD33?logo=playwright&logoColor=white)
+![API tests](https://img.shields.io/badge/API%20tests-96-2EAD33)
+![Docker](https://img.shields.io/badge/Docker-compose-2496ED?logo=docker&logoColor=white)
 
-**Live: [korrectcars.com](https://www.korrectcars.com)**, a car marketplace for Lagos, Nigeria. Buyers pay cash, pay in instalments through credit partners ("Pay Small Small"), or swap their car with another owner. Korrect Cars and verified partner dealers list on the same site.
+**Live: [korrectcars.com](https://www.korrectcars.com)**, a car marketplace for Nigeria, run from Lagos. Buyers pay cash, pay in instalments through credit partners ("Pay Small Small"), or swap their car with another owner. Korrect Cars and verified partner dealers list on the same site.
 
 I rebuilt it from WordPress into a custom Node.js, Express, React and MySQL app, and I run it in production: real stock, real buyer enquiries, staging before every release.
 
@@ -18,13 +20,17 @@ I rebuilt it from WordPress into a custom Node.js, Express, React and MySQL app,
 
 ## At a glance
 
-- **Marketplace:** Korrect Cars' own stock plus partner dealers and private sellers. Each seller works in their own account, with owner, manager and lister roles.
+- **Marketplace:** Korrect Cars' own stock plus partner dealers and private sellers anywhere in Nigeria. Each seller works in their own account, with owner, manager and lister roles, and three trust levels (Verified Dealer with CAC papers, Verified Seller with ID, Private Seller checked car by car).
 - **Three ways to buy:** cash, Pay Small Small instalments, and Korrect Swap (owner to owner, with Korrect Cars in the middle).
-- **One live listing per car:** the VIN register blocks a second seller from listing a car that is already live.
+- **One live listing per car:** the VIN register blocks a second seller from listing a car that is already live, and photo fingerprints flag the same photos posted by two sellers.
+- **Seller sign-in that adapts to risk:** an emailed code when the browser is new, after 3 wrong passwords, or from outside Nigeria; throw-away email addresses refused at sign-up.
+- **Price guides and model hubs:** 42 staff-checked price guides ("2015 Toyota Camry price in Nigeria") with sources and dates, plus brand, model and city pages built from live stock.
+- **Data for sellers:** views, WhatsApp taps and buyer requests per car, searches that found nothing, and a monthly report email to every seller.
+- **Paid boosts:** Paystack checkout confirmed by a signed webhook, with plans from 7 days to a year.
 - **Staff console:** cars, leads, seller checks, reported listings, boosts and site settings, behind a private address and two-step sign-in.
 - **Search and AI search:** server-rendered pages, JSON-LD for every car, a sitemap, `llms.txt` and IndexNow.
-- **Checks on every push:** TypeScript over the server code, 88 API tests and Playwright browser tests on a phone and a desktop screen, plus a Docker start-up test.
-- **13 numbered database changes** in `server/migrations`, run at start-up under a lock so two app processes never apply one twice.
+- **Checks on every push:** TypeScript over the server code, 96 API tests and Playwright browser tests on a phone and a desktop screen, plus a Docker start-up test.
+- **18 numbered database changes** in `server/migrations`, run at start-up under a lock so two app processes never apply one twice.
 
 ## How it fits together
 
@@ -47,12 +53,18 @@ A request for a page gets complete HTML first (`server/render.js`), so search en
 
 ## Engineering decisions
 
-- **MySQL, with SQLite in tests.** The host offers MySQL, so production uses it. `server/db.js` runs the same SQL on Node's built-in SQLite for tests, so the 88 API tests need no database server.
+- **MySQL, with SQLite in tests.** The host offers MySQL, so production uses it. `server/db.js` runs the same SQL on Node's built-in SQLite for tests, so the 96 API tests need no database server.
 - **Seller data stays apart in one place.** Seller routes take the seller account from the signed-in session, never from the request, and add `dealer_id = ?` to every query and update. A test signs in as one seller and tries to read, edit and sell another seller's car; each attempt must return 404.
-- **One live listing per VIN.** A unique register sits under every listing. A second seller who tries to list a live car gets a `VIN_TAKEN` refusal.
+- **One live listing per VIN.** A unique register sits under every listing (`server/lib/registry.js`), and the database itself refuses a second live row for the same car, so two saves at the same moment cannot both win. A second seller who tries gets a `VIN_TAKEN` refusal. VIN and Japanese chassis numbers also fill the car form (make, model, trim, engine, gearbox, drive, safety features).
+- **Duplicate photos.** Each car photo gets a 64-bit difference hash (`server/lib/phash.js`), which stays nearly the same after resizing or recompression, so staff can spot one car listed by two sellers with the same pictures.
+- **Sign-in checks that scale with risk.** Sellers sign in with a password as usual; `server/lib/stepup.js` adds an emailed 6-digit code for a new browser, after repeated wrong passwords, or for a sign-in from outside Nigeria. A password reset signs every other device out. Staff use TOTP two-step sign-in behind a private console address.
+- **Payments the server can trust.** Boost payments go through Paystack checkout, and a plan switches on only when Paystack's signed webhook confirms it; the browser's word is never enough.
 - **Contact numbers.** A partner's own number appears on their car page and seller page only. List pages carry Korrect Cars' number, and the WhatsApp button on a partner's card looks the number up when tapped (`/api/wa/:slug`), so list pages never hold a seller's number. A sitemap-wide scan in November 2026 found the leak this fixes; a test now guards it.
+- **A slow shared database host.** The host sometimes stalls for 10 to 25 seconds on the smallest query. `server/lib/memo.js` keeps the public car list, filters and latest posts in memory: a fresh copy is used as is, an older one is served at once while a single refresh runs in the background, and any change through the API clears it.
+- **Scheduled work with no cron.** Monthly seller reports go out from the app itself: it checks at most once an hour while serving visitors, and a row per seller and month is written before the email, so two copies of the app never send the same report twice.
 - **Small database pools.** The host allows 8 connections per database user and LiteSpeed can run several copies of the app. Each copy keeps 2 connections, retries "too many connections" twice, and closes its pool on shutdown. `scripts/restart-app.sh` waits for the new copy before stopping old ones.
 - **One Pay Small Small formula.** The browser and the server share one rule (minimum deposit from Settings, 24 months for the headline figure), so cards, car pages, search results and `llms.txt` always show the same estimate, with the total paid and the extra over the cash price.
+- **Privacy in the numbers.** Car views, search counts and WhatsApp taps leave out bots, staff and sellers looking at their own cars, count each visitor once a day, and store nothing personal (`server/lib/views.js`, `server/lib/insights.js`).
 - **TypeScript checking without a rewrite.** `tsconfig.json` turns on `checkJs` over the server's JavaScript, with types for what the middleware adds to requests (`server/types/express.d.ts`). The site gets type checks in CI while the live code stays as it is.
 - **Releases.** Every change goes to a private staging copy first, then live. The live database is backed up before each update, and commits made on the server are GPG-signed.
 
@@ -62,6 +74,9 @@ A request for a page gets complete HTML first (`server/render.js`), so search en
 - Car pages carry `Car` structured data (price, year, mileage when known, engine); dealers carry `AutoDealer`; guides carry `BlogPosting`; FAQs carry `FAQPage`.
 - `/llms.txt` gives AI assistants a plain summary of the business, the stock and the Pay Small Small rule, from the same data as the pages.
 - New and changed cars go to search engines through IndexNow; the sitemap leaves out empty categories until a car arrives.
+- Price guides refuse a price range without a source and a date checked (`server/lib/price-guides.js`), and say which figures are tokunbo and which are Nigerian used.
+- Thin pages stay out of Google: category and budget pages are offered to search only from 10 cars in stock, city pages need cars in 2 or more states, a city page with no car redirects to its hub, and sold cars are `noindex` with no ads.
+- Guide covers are drawn on the server from one template (`server/lib/covers.js`), so every cover is original, in sizes for the site, Instagram and Reels.
 
 ## Features in detail
 
@@ -87,6 +102,14 @@ A request for a page gets complete HTML first (`server/render.js`), so search en
 - **Admin dashboard** for cars, swaps, content and site settings. Staff can list a car with mileage "To be confirmed" (tick the box under Mileage) while the owner sends a dashboard photo; buyers see "To be confirmed" and no mileage goes into the structured data. Dealers must always enter a number
 - **SEO:** server-rendered pages, JSON-LD structured data and an XML sitemap
 - **Image handling:** uploads resized and converted to WebP
+- **Car addresses with stock numbers:** every car address ends in `-kc<id>`, old addresses answer with a 301, and the page title matches the H1 (migration 017)
+- **Price guides** at `/car-prices/<year>-<make>-<model>`: checked price ranges with sources, verified model specs, a Pay Small Small estimate and matching cars for sale (`server/lib/price-guides.js`, migration 018)
+- **Brand, model and city hubs** at `/cars/toyota`, `/cars/toyota/camry` and `/cars/toyota/lagos`, with figures worked out from the cars in stock (`server/lib/hubs.js`)
+- **Buyer insights:** searches, searches that found nothing and WhatsApp taps per car, shown to the seller (`server/lib/insights.js`, migration 014)
+- **Monthly seller reports:** an email on the 1st with last month's views, taps, requests and most-viewed cars; sellers can switch it off (`server/lib/dealer-report.js`, migration 015)
+- **Report this listing:** buyers report a car, staff hide it in one click and review it (`server/lib/reports.js`)
+- **Boosts:** plans from 7 days to a year, VAT added, a Featured badge and first place in the Recommended order (`server/lib/boosts.js`, `/boost-plans`)
+- **Car location:** staff can place a car away from its seller's city (migration 016)
 
 </details>
 
@@ -128,7 +151,7 @@ A request for a page gets complete HTML first (`server/render.js`), so search en
 4. Restart after a deploy with `bash scripts/restart-app.sh <app folder> <site>/api/health`, not only `touch tmp/restart.txt`: LiteSpeed can leave old copies of the app running (old code, open database connections; the host allows 8 per user). The script waits for the new copy to answer, then stops the old ones; the app stops cleanly on SIGTERM.
 5. Checks, the same ones CI runs:
    - `npm run typecheck`: TypeScript checks the server's JavaScript (no build step)
-   - `npm test`: 88 API tests on a temporary SQLite database (no MySQL or internet needed)
+   - `npm test`: 96 API tests on a temporary SQLite database (no MySQL or internet needed)
    - `npm run e2e`: Playwright browser tests on a phone and a desktop screen (browse to a car, Pay Small Small sums, sign in)
 
 Real credentials live only in `.env` and server environment variables, never in this repository.
