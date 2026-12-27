@@ -2,6 +2,8 @@
 
 A guide for any developer joining the project. Read this first, then the file you need to change: every source file starts with a short comment saying what it is for.
 
+Security rules live in [SECURITY.md](../SECURITY.md); the big technical choices and why are in [docs/decisions](decisions/README.md).
+
 The app is one Node.js process. Express serves the API, the React app and search-engine HTML from the same place. MySQL holds the data. There is no separate front-end server and no build step on the server other than `node client/build.js`.
 
 ## The business, in five rules
