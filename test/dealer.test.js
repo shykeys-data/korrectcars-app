@@ -1062,3 +1062,65 @@ test('dashboards: staff overview, seller dashboard and buyer overview have their
   assert.ok(Array.isArray(o.searches) && Array.isArray(o.similar));
   assert.ok([401, 403].includes((await call('GET', '/api/me/overview')).status), 'signed-out visitors get nothing');
 });
+
+// ---------- Car lots (Dec 2026): several lots per dealer, in the same LGA, other LGAs or other states ----------
+test('car lots: a dealer adds lots; cars take the lot\'s place and number; team members can be linked to lots; staff can hide a lot', async () => {
+  const sc = staffCookie || await staff();
+  const add = (body, cookie = ade.cookie) => call('POST', '/api/dealer/lots', { cookie, body });
+  // Checks on what the dealer types
+  assert.strictEqual((await add({ name: 'Wuse yard', state: 'Atlantis', lga: 'X', address: '1 Main Street' })).json.field, 'state');
+  assert.strictEqual((await add({ name: 'Wuse yard', state: 'Abuja (FCT)', lga: 'Ikeja', address: '1 Main Street' })).json.field, 'lga', 'the LGA must be in that state');
+  assert.strictEqual((await add({ name: 'Wuse yard', state: 'Abuja (FCT)', lga: 'Abuja Municipal (AMAC)', address: '1 Main Street', whatsapp: '123' })).json.field, 'whatsapp');
+  const abuja = await add({ name: 'Wuse yard', state: 'Abuja (FCT)', lga: 'Abuja Municipal (AMAC)', address: '5 Aminu Kano Crescent, Wuse 2', whatsapp: '08091112222' });
+  assert.strictEqual(abuja.status, 201, JSON.stringify(abuja.json));
+  const ikeja2 = await add({ name: 'Allen Avenue lot', state: 'Lagos', lga: 'Ikeja', address: '40 Allen Avenue, Ikeja' });
+  assert.strictEqual(ikeja2.status, 201, 'a second lot in the same LGA is fine');
+  assert.strictEqual((await add({ name: 'My yard', state: 'Lagos', lga: 'Ikeja', address: '1 Somewhere Road' }, tunde.cookie)).status, 403, 'private sellers have no lots');
+  const lots = (await call('GET', '/api/dealer/lots', { cookie: ade.cookie })).json;
+  assert.strictEqual(lots.lots.length, 2); assert.strictEqual(lots.limit, 10);
+  // A car placed at the Abuja lot: Abuja in search, the lot on the car page, the lot's WhatsApp for buyers
+  const made = await call('POST', '/api/dealer/cars', { cookie: ade.cookie, form: carForm(makeVin(880), { title: '2017 Toyota Corolla LE', make: 'Toyota', model: 'Corolla', status: 'hidden', lotId: String(abuja.json.id) }) }); // hidden first: Ade is at the 50-car limit
+  assert.strictEqual(made.status, 201, JSON.stringify(made.json));
+  const id = made.json.car.id;
+  const db = sqlite(); db.prepare("UPDATE cars SET status = 'available' WHERE id = ?").run(id); db.close();
+  await call('POST', '/api/enquiries', { body: {} }); // clears the short-lived stock copy
+  const slug = (await call('GET', '/api/dealer/cars', { cookie: ade.cookie })).json.cars.find((c) => c.id === id).slug;
+  const page = (await call('GET', `/api/cars/${slug}`)).json.car;
+  assert.deepStrictEqual([page.state, page.lga], ['Abuja (FCT)', 'Abuja Municipal (AMAC)']);
+  assert.strictEqual(page.lot.name, 'Wuse yard');
+  assert.strictEqual(page.seller_whatsapp, '+2348091112222', 'buyers reach the lot\'s own WhatsApp');
+  const wa = await fetch(`${B}/api/wa/${slug}`, { redirect: 'manual' });
+  assert.match(wa.headers.get('location'), /wa\.me\/2348091112222/);
+  const inAbuja = (await call('GET', '/api/cars?state=' + encodeURIComponent('Abuja (FCT)') + '&lga=' + encodeURIComponent('Abuja Municipal (AMAC)'))).json.cars;
+  assert.ok(inAbuja.some((c) => c.id === id), 'the State and LGA filters find it');
+  const seller = (await call('GET', '/api/dealers/' + (await call('GET', '/api/dealer/me', { cookie: ade.cookie })).json.dealer.slug)).json;
+  assert.ok(seller.seller.lots.some((l) => l.name === 'Wuse yard' && l.cars >= 1), 'the seller page lists the lots');
+  // A lot that moves takes its cars along
+  assert.strictEqual((await call('PUT', `/api/dealer/lots/${abuja.json.id}`, { cookie: ade.cookie, body: { name: 'Garki yard', state: 'Abuja (FCT)', lga: 'Gwagwalada', address: '2 Garki Road', whatsapp: '08091112222' } })).status, 200);
+  const db2 = sqlite(); const moved = db2.prepare('SELECT lga, location FROM cars WHERE id = ?').get(id); db2.close();
+  assert.deepStrictEqual([moved.lga, moved.location], ['Gwagwalada', 'Gwagwalada, Abuja (FCT)']);
+  // A lister linked to the Allen Avenue lot sees only that lot's cars, and cannot put a car elsewhere
+  const listerId = (await call('GET', '/api/dealer/team', { cookie: ade.cookie })).json.members.find((m) => m.role === 'lister').id;
+  assert.strictEqual((await call('PUT', `/api/dealer/team/${listerId}/lots`, { cookie: ade.cookie, body: { lots: [ikeja2.json.id] } })).status, 200);
+  assert.deepStrictEqual((await call('GET', '/api/dealer/cars', { cookie: lister })).json.cars, [], 'nothing at that lot yet');
+  const wrong = await call('POST', '/api/dealer/cars', { cookie: lister, form: carForm(makeVin(881), { title: '2015 Honda Accord', make: 'Honda', model: 'Accord', status: 'hidden', lotId: String(abuja.json.id) }) });
+  assert.strictEqual(wrong.status, 400, 'not their lot');
+  const right = await call('POST', '/api/dealer/cars', { cookie: lister, form: carForm(makeVin(882), { title: '2015 Honda Accord', make: 'Honda', model: 'Accord', status: 'hidden' }) });
+  assert.strictEqual(right.status, 201, 'no lot chosen: goes to their own lot');
+  assert.deepStrictEqual((await call('GET', '/api/dealer/cars', { cookie: lister })).json.cars.map((c) => c.lot_id), [ikeja2.json.id]);
+  assert.strictEqual((await call('POST', '/api/dealer/lots', { cookie: lister, body: { name: 'X', state: 'Lagos', lga: 'Ikeja', address: '1 Long Street' } })).status, 403, 'listers do not add lots');
+  // Staff hide a lot with a wrong address: its cars come off sale and the dealer is told why
+  const dealerId = (await call('GET', '/api/dealer/me', { cookie: ade.cookie })).json.dealer.id;
+  assert.strictEqual((await call('POST', `/api/admin/dealers/${dealerId}/lots/${abuja.json.id}/hide`, { cookie: sc, body: { note: '' } })).status, 400, 'a reason is needed');
+  const hid = await call('POST', `/api/admin/dealers/${dealerId}/lots/${abuja.json.id}/hide`, { cookie: sc, body: { note: 'The cars are not at this address.' } });
+  assert.strictEqual(hid.json.carsOff, 1);
+  const db3 = sqlite(); assert.strictEqual(db3.prepare('SELECT status FROM cars WHERE id = ?').get(id).status, 'hidden'); db3.close();
+  assert.strictEqual((await call('POST', '/api/dealer/cars', { cookie: ade.cookie, form: carForm(makeVin(883), { status: 'hidden', lotId: String(abuja.json.id) }) })).status, 400, 'no new cars at a hidden lot');
+  // Removing a lot moves its cars to the main address
+  assert.strictEqual((await call('DELETE', `/api/dealer/lots/${abuja.json.id}`, { cookie: ade.cookie, body: { moveTo: 0 } })).status, 200);
+  const db4 = sqlite(); const back = db4.prepare('SELECT lot_id, state FROM cars WHERE id = ?').get(id); db4.close();
+  assert.deepStrictEqual([back.lot_id, back.state], [null, null], 'back at the main address');
+  // At most 10 lots
+  for (let i = 0; i < 9; i++) await add({ name: 'Lot ' + i, state: 'Lagos', lga: 'Ikeja', address: `${i + 10} Long Street, Ikeja` });
+  assert.strictEqual((await add({ name: 'One too many', state: 'Lagos', lga: 'Ikeja', address: '99 Long Street' })).status, 400);
+});

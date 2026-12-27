@@ -95,7 +95,7 @@ export function CarDetail({ slug }) {
               <button className={'btn ' + (saved.has(car.id) ? 'btn-saved' : 'btn-line')} aria-pressed={saved.has(car.id)} onClick={() => saved.toggle(car.id)}>{saved.has(car.id) ? 'Saved ✓' : 'Save this car'}</button>
             </div>
             <div style={{ marginTop: 14 }}><SellerBadge type={car.seller_type} long /> <span className="small muted">{(SELLER_TYPES[car.seller_type] || SELLER_TYPES.dealer)[2]} <Link to="/how-we-check-sellers">How we check sellers</Link></span></div>
-            {!sold && <p className="small muted" style={{ margin: '8px 0 0' }}>Sold by {car.seller_slug ? <Link to={'/dealers/' + car.seller_slug}>{car.seller}</Link> : (car.seller || 'a verified dealer')}{car.state ? <> in {[car.lga, car.state].filter(Boolean).join(', ')}</> : null}. Contact them to view the car. Inspect it and its papers before you pay.</p>}
+            {!sold && <p className="small muted" style={{ margin: '8px 0 0' }}>Sold by {car.seller_slug ? <Link to={'/dealers/' + car.seller_slug}>{car.seller}</Link> : (car.seller || 'a verified dealer')}{car.lot ? <>, at their <b>{car.lot.name}</b> lot: {[car.lot.address, car.lot.lga, car.lot.state].filter(Boolean).join(', ')}</> : car.state ? <> in {[car.lga, car.state].filter(Boolean).join(', ')}</> : null}. Contact them to view the car. Inspect it and its papers before you pay.</p>}
           </div>
           {cfg && cfg.swap && <div className="box">
             <h3 style={{ fontSize: 22 }}>Want to change your car?</h3>
@@ -130,7 +130,7 @@ function NotFoundCar() {
 }
 
 // "Report this listing": goes to Korrect Cars staff, who can hide the car at once
-const REPORT_REASONS = [['scam', 'Looks like a scam / asked for payment before viewing'], ['sold', 'Car already sold'], ['wrong', 'Wrong details or photos'], ['unreachable', 'Seller cannot be reached'], ['other', 'Something else']];
+const REPORT_REASONS = [['scam', 'Looks like a scam / asked for payment before viewing'], ['sold', 'Car already sold'], ['wrong', 'Wrong details or photos'], ['unreachable', 'Seller cannot be reached'], ['place', 'Wrong car lot address (the car is not there)'], ['other', 'Something else']];
 function ReportForm({ car, onDone }) {
   const [reason, setReason] = useState(''); const [details, setDetails] = useState('');
   const [err, setErr] = useState(''); const [busy, setBusy] = useState(false); const [sent, setSent] = useState(false);

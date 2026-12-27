@@ -44,8 +44,45 @@ r.get('/:id', async (req, res) => {
   }
   const events = await q(`SELECT e.step, e.result, e.note, e.created_at, u.name AS actor FROM verification_events e LEFT JOIN users u ON u.id = e.actor_id
     WHERE e.dealer_id = ? ORDER BY e.id DESC LIMIT 50`, [dealer.id]);
-  const cars = await q('SELECT id, slug, title, price, status, vin FROM cars WHERE dealer_id = ? ORDER BY id DESC LIMIT 100', [dealer.id]);
-  res.json({ dealer, members, documents, events, cars });
+  const cars = await q('SELECT id, slug, title, price, status, vin, lot_id FROM cars WHERE dealer_id = ? ORDER BY id DESC LIMIT 100', [dealer.id]);
+  const lots = await require('../lib/lots').list(dealer.id);
+  res.json({ dealer, members, documents, events, cars, lots: lots.lots, lotLimit: require('../lib/lots').limitFor(dealer) });
+});
+
+// Car lots (migration 020). Hide a lot with a wrong address: its cars come off sale until the dealer moves them to a
+// right lot and puts them back; the dealer sees the note. Show brings the lot back (its cars stay off until relisted).
+r.post('/:id/lots/:lotId/:action', async (req, res) => {
+  if (!isId(req.params.id) || !isId(req.params.lotId) || !['hide', 'show'].includes(req.params.action)) return res.status(404).json({ error: 'Not found' });
+  const lot = await one('SELECT l.*, d.business_name, d.email FROM dealer_lots l JOIN dealers d ON d.id = l.dealer_id WHERE l.id = ? AND l.dealer_id = ?', [req.params.lotId, req.params.id]);
+  if (!lot) return res.status(404).json({ error: 'Not found' });
+  const hide = req.params.action === 'hide';
+  const note = String((req.body && req.body.note) || '').trim().slice(0, 300);
+  if (hide && note.length < 5) return res.status(400).json({ error: 'Tell the dealer what is wrong with this lot (shown to them).', field: 'note' });
+  let off = 0;
+  if (hide) {
+    const cars = await q("SELECT id FROM cars WHERE lot_id = ? AND status IN ('available','pending')", [lot.id]);
+    for (const c of cars) await q("UPDATE cars SET status = 'hidden' WHERE id = ?", [c.id]);
+    off = cars.length;
+  }
+  await q('UPDATE dealer_lots SET status = ?, note = ? WHERE id = ?', [hide ? 'hidden' : 'active', hide ? note : null, lot.id]);
+  await q("INSERT INTO verification_events (dealer_id, step, result, actor_id, note) VALUES (?, 'lot', ?, ?, ?)", [lot.dealer_id, hide ? 'hidden' : 'shown', req.user.id, `${lot.name}${hide ? ': ' + note : ''}`]);
+  await audit(req, hide ? 'Hid a car lot' : 'Showed a car lot', `${lot.business_name}: ${lot.name}${off ? ` (${off} cars off sale)` : ''}`);
+  if (hide && lot.email) {
+    const esc = (t) => String(t).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+    const what = `${off} car${off === 1 ? '' : 's'} at this lot came off sale. Fix the lot's address on your dealer page, or move the cars to another lot, then put them back on sale.`;
+    mail.send({ to: lot.email, subject: `Your car lot "${lot.name}" is hidden on Korrect Cars`,
+      text: `Hello ${lot.business_name},\n\nWe hid your car lot "${lot.name}" (${lot.address}) on Korrect Cars: ${note}\n\n${what}\n\nKorrect Cars`,
+      html: mail.layout('A car lot is hidden', `<p>Hello ${esc(lot.business_name)},</p><p>We hid your car lot <b>${esc(lot.name)}</b> (${esc(lot.address)}): ${esc(note)}</p><p>${esc(what)}</p>${mail.button(require('../config').siteUrl + '/dealer', 'Open my dealer page')}`) }).catch(() => {});
+  }
+  res.json({ ok: true, carsOff: off });
+});
+// How many lots a dealer may add (default 10)
+r.post('/:id/lot-limit', requireStaff('admin'), async (req, res) => {
+  const n = Number(req.body && req.body.limit);
+  if (!isId(req.params.id) || !Number.isInteger(n) || n < 1 || n > 200) return res.status(400).json({ error: 'Enter a number of lots from 1 to 200.' });
+  await q('UPDATE dealers SET lot_limit = ? WHERE id = ?', [n, req.params.id]);
+  await audit(req, 'Changed car lot limit', `dealer ${req.params.id}: ${n}`);
+  res.json({ ok: true, limit: n });
 });
 
 // A dealer's paper (CAC certificate etc.): never cached, every view logged

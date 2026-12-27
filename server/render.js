@@ -483,11 +483,16 @@ async function renderPage(req, nonce) {
       body = (sl.logo ? `<img class="ssr-logo-img" src="/r/400/logos/${esc(sl.logo.split('/').pop().replace(/\.\w+$/, ''))}.webp" alt="${esc(sl.name)} logo" width="96" height="96">` : '')
         + `<h1>${esc(sl.name)}</h1><p>${esc(kindText)}${where ? ` in ${esc(where)}` : ''}. ${sl.type === 'dealer' ? 'Korrect Cars checked this business\'s CAC registration' : 'Korrect Cars checked this seller\'s ID'}${sl.verifiedAt ? ` on ${esc(String(sl.verifiedAt).slice(0, 10))}` : ''}. ${sl.carsForSale} ${sl.carsForSale === 1 ? 'car' : 'cars'} for sale, ${sl.carsSold} sold on Korrect Cars.</p>`
         + (sl.about ? String(sl.about).split(/\n\n+/).map((x) => `<p>${esc(x)}</p>`).join('') : '')
+        // Car lots (Dec 2026): each lot with its address, so buyers, Google and AI assistants find the right yard
+        + ((sl.lots || []).length > 1 ? `<h2>${sl.lots.length} car lots</h2><ul>` + sl.lots.map((l) => `<li><b>${esc(l.name)}</b>: ${esc([l.address, l.lga, l.state].filter(Boolean).join(', '))} (${l.cars} ${l.cars === 1 ? 'car' : 'cars'} for sale)</li>`).join('') + '</ul>' : '')
         + '<ul class="ssr-cars">' + avail.map((c) => `<li><a href="/cars/${esc(c.slug)}"><span>${esc(c.title)}</span></a> <b>${esc(priceText(c))}</b></li>`).join('') + '</ul>';
       ld.push({ '@context': 'https://schema.org', '@type': sl.type === 'dealer' ? 'AutoDealer' : 'Person', name: sl.name, url: meta.url,
         ...(sl.logo ? { logo: config.siteUrl + sl.logo, image: config.siteUrl + sl.logo } : {}),
         ...(sl.type === 'dealer' ? { address: { '@type': 'PostalAddress', streetAddress: sl.address || undefined, addressLocality: sl.lga || undefined, addressRegion: sl.state || undefined, addressCountry: 'NG' },
-          areaServed: sl.state ? { '@type': 'State', name: sl.state } : undefined, description: sl.about || undefined } : { homeLocation: { '@type': 'Place', address: { '@type': 'PostalAddress', addressRegion: sl.state || undefined, addressCountry: 'NG' } } }) });
+          areaServed: (sl.lots || []).length > 1 ? [...new Set(sl.lots.map((l) => l.state).filter(Boolean))].map((x) => ({ '@type': 'State', name: x })) : sl.state ? { '@type': 'State', name: sl.state } : undefined, description: sl.about || undefined,
+          // Each car lot as a department with its own address (and number, when it has one)
+          department: (sl.lots || []).length > 1 ? sl.lots.filter((l) => l.id !== 0).map((l) => ({ '@type': 'AutoDealer', name: `${sl.name} (${l.name})`,
+            address: { '@type': 'PostalAddress', streetAddress: l.address || undefined, addressLocality: l.lga || undefined, addressRegion: l.state || undefined, addressCountry: 'NG' }, telephone: l.phone || undefined })) : undefined } : { homeLocation: { '@type': 'Place', address: { '@type': 'PostalAddress', addressRegion: sl.state || undefined, addressCountry: 'NG' } } }) });
       ld.push(listLd(avail));
     }
   }

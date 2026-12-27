@@ -8,6 +8,7 @@ const REASONS = {
   sold: 'Car already sold',
   wrong: 'Wrong details or photos',
   unreachable: 'Seller cannot be reached',
+  place: 'Wrong car lot address (the car is not there)',
   other: 'Something else'
 };
 

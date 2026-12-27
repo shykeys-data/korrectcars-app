@@ -10,6 +10,7 @@ declare global {
       dealer?: { id: number; status: string; kind?: string; member_role?: string; [k: string]: any };
       /** owner, manager or lister inside a seller's team */
       role?: string;
+      memberLots?: number[] | null; // car lots a team member works at (lib/lots.js); null = every lot
       /** The request body after zod validation (server/lib/validate.js) */
       valid?: any;
       /** true when this session passed the two-step code (server/lib/security.js) */

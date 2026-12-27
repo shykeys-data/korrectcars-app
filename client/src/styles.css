@@ -658,3 +658,11 @@ body:has(.cookie-bar) .ss-prompt{bottom:auto;top:84px}
 .score.good{background:var(--ok-bg);color:#14532d}.score.mid{background:var(--warn-bg);color:var(--warn)}.score.low{background:var(--bad-bg);color:var(--bad)}
 .funnel{display:grid;gap:6px}
 .down-price{color:var(--ok);font-weight:700}.up-price{color:var(--bad);font-weight:700}
+/* Car lots (Dec 2026) */
+.lot-form{border-top:1px solid var(--line);margin-top:10px;padding-top:12px}
+.lot-pick{border:0;padding:0;margin:6px 0 0;display:flex;flex-wrap:wrap;gap:4px 14px;align-items:center}.lot-pick legend{padding:0;margin-bottom:2px}
+.lot-pick label{display:flex;gap:6px;align-items:center;cursor:pointer}
+.health>li.hidden-lot{background:#fffafa;border-color:#f3c2c8}
+.lots-list{list-style:none;margin:0;padding:0;display:grid;gap:10px;grid-template-columns:repeat(auto-fill,minmax(240px,1fr))}
+.lots-list li{border:1px solid var(--line);border-radius:12px;padding:12px}
+.lots-list button.on{border-color:var(--red)}

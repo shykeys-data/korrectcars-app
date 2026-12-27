@@ -72,6 +72,7 @@ function DealerReview({ id, onClose, onDone, isAdmin }) {
             <div className="row" key={x.id}><div><b>{DOC[x.kind] || 'Other paper'}</b> <span className="small muted">({x.type}, {date(x.created_at)})</span>
               {x.sameFileElsewhere > 0 && <> <span className="tag tag-bad">same file sent by {x.sameFileElsewhere} other dealer{x.sameFileElsewhere > 1 ? 's' : ''}</span></>}</div>
               <a className="btn btn-line btn-sm" href={`/api/admin/dealers/${id}/documents/${x.id}`} target="_blank" rel="noopener noreferrer">Open (logged)</a></div>))}
+          <AdminLots data={data} reload={reload} isAdmin={isAdmin} />
           {data.cars.length > 0 && <><h3 style={{ marginTop: 18 }}>Cars ({data.cars.length})</h3>
             {data.cars.slice(0, 8).map((c) => <div className="row" key={c.id}><div>{c.title} <span className="small muted">VIN {c.vin} · {priceText(c)}</span></div><span className="small">{c.status}</span></div>)}</>}
           {isAdmin && d.status === 'approved' && (moving
@@ -137,6 +138,32 @@ function SellerType({ d, onDone }) {
       </div>}
       {msg && <p className="ok-msg small" role="status" style={{ marginTop: 10 }}>{msg}</p>}
     </div>
+  );
+}
+
+// Car lots (Dec 2026): staff see a dealer's lots and hide one with a wrong address (its cars come off sale and the
+// dealer is emailed the reason); administrators can allow more than 10 lots.
+function AdminLots({ data, reload, isAdmin }) {
+  const [err, setErr] = useState(''); const [lim, setLim] = useState('');
+  const lots = data.lots || [];
+  if (!lots.length && !isAdmin) return null;
+  const act = async (l, action) => {
+    setErr('');
+    const note = action === 'hide' ? window.prompt(`Why hide "${l.name}"? The dealer sees this and its cars come off sale.`, 'The address is wrong: the cars are not at this lot.') : '';
+    if (action === 'hide' && !note) return;
+    try { await api(`/admin/dealers/${data.dealer.id}/lots/${l.id}/${action}`, { method: 'POST', body: { note } }); reload(); } catch (e) { setErr(e.message); }
+  };
+  const setLimit = async () => { setErr(''); try { await api(`/admin/dealers/${data.dealer.id}/lot-limit`, { method: 'POST', body: { limit: Number(lim) } }); setLim(''); reload(); } catch (e) { setErr(e.message); } };
+  return (
+    <>
+      <h3 style={{ marginTop: 18 }}>Car lots ({lots.length} of {data.lotLimit})</h3>
+      {err && <div className="err">{err}</div>}
+      {!lots.length ? <p className="small muted">No extra lots: every car is at the main address.</p> : lots.map((l) => (
+        <div className="row" key={l.id}><div><b>{l.name}</b> <span className="small muted">{[l.address, l.lga, l.state].filter(Boolean).join(', ')} · {l.cars.live} for sale{l.whatsapp || l.phone ? ` · ${l.whatsapp || l.phone}` : ''}</span>
+          {l.status === 'hidden' && <div className="small" style={{ color: 'var(--bad)' }}>Hidden: {l.note}</div>}</div>
+          <button className="btn btn-line btn-sm" onClick={() => act(l, l.status === 'hidden' ? 'show' : 'hide')}>{l.status === 'hidden' ? 'Show again' : 'Hide lot'}</button></div>))}
+      {isAdmin && <div style={{ display: 'flex', gap: 8, marginTop: 8 }}><input className="input" style={{ maxWidth: 140 }} inputMode="numeric" aria-label="Lot limit" placeholder={String(data.lotLimit)} value={lim} onChange={(e) => setLim(e.target.value.replace(/\D/g, ''))} /><button className="btn btn-line btn-sm" disabled={!lim} onClick={setLimit}>Set lot limit</button></div>}
+    </>
   );
 }
 

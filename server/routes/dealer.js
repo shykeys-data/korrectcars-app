@@ -105,7 +105,7 @@ r.post('/signup/account', limiter(15, 20, 'Too many tries. Please wait 15 minute
 
 // ---------- Who am I as a dealer ----------
 async function membership(userId) {
-  return one(`SELECT m.role AS member_role, d.* FROM dealer_members m JOIN dealers d ON d.id = m.dealer_id
+  return one(`SELECT m.role AS member_role, m.lot_ids AS member_lots, d.* FROM dealer_members m JOIN dealers d ON d.id = m.dealer_id
     WHERE m.user_id = ? AND d.id <> 1 ORDER BY m.id LIMIT 1`, [userId]);
 }
 // How many cars a seller may have for sale at once (staff can set dealers.live_limit to override):
@@ -314,6 +314,7 @@ async function requireDealer(req, res, next) {
   if (['rejected', 'suspended'].includes(d.status)) return res.status(403).json({ error: 'Your dealer account is not active. Please contact us.' });
   req.dealer = d;
   req.role = d.member_role || 'owner';
+  req.memberLots = lots.memberLots(req.role, d.member_lots); // null = every lot (migration 020)
   next();
 }
 // Roles (Nov 2026): owner = everything; manager = everything except the team; lister = adds cars and edits only the
@@ -321,10 +322,13 @@ async function requireDealer(req, res, next) {
 const ROLES = ['owner', 'manager', 'lister'];
 const onlyRoles = (...roles) => (req, res, next) => (roles.includes(req.role) ? next() : res.status(403).json({ error: 'Only the account owner can do this.', code: 'ROLE' }));
 // SQL to limit a query on cars (alias c) to what this member may see
-const scope = (req, alias = 'c') => (req.role === 'lister' ? { sql: ` AND ${alias}.created_by = ?`, p: [req.user.id] } : { sql: '', p: [] });
+// A team member linked to lots (Dec 2026) sees the cars at those lots (0 = the main address); otherwise listers see the cars they added
+const scope = (req, alias = 'c') => (req.memberLots ? { sql: ` AND COALESCE(${alias}.lot_id, 0) IN (${req.memberLots.map(() => '?').join(', ')})`, p: [...req.memberLots] }
+  : req.role === 'lister' ? { sql: ` AND ${alias}.created_by = ?`, p: [req.user.id] } : { sql: '', p: [] });
+const lots = require('../lib/lots');
 // A dealer's cars are where the dealer is (State and LGA from sign-up); branches come later
-const whereFrom = (d, fallback) => [d.lga, d.state].filter(Boolean).join(', ') || fallback;
-const CAR_COLS = 'id, slug, title, make, model, body, year, price, old_price, mileage, engine, transmission, drivetrain, fuel, color, interior, car_condition, location, trim_level, vin, stock, description, features, specs, info, photos, status, views, created_at, updated_at';
+const whereFrom = (d, fallback) => [d.lga, d.state].filter(Boolean).join(', ') || fallback; // the main address; a car at a lot takes the lot's place (lib/lots.js)
+const CAR_COLS = 'id, slug, title, make, model, body, year, price, old_price, mileage, engine, transmission, drivetrain, fuel, color, interior, car_condition, location, trim_level, vin, stock, description, features, specs, info, photos, status, views, created_at, updated_at, lot_id';
 
 r.get('/vin-check', requireDealer, limiter(15, 120), async (req, res) => {
   const found = await registry.lookup(req.query.vin);
@@ -375,7 +379,9 @@ r.get('/stats', requireDealer, async (req, res) => {
 // The seller dashboard (lib/dashboards.js): trends against the previous period, what buyers asked for, a health check per car and a to-do list
 r.get('/dashboard', requireDealer, async (req, res) => {
   const days = [7, 30, 90].includes(Number(req.query.days)) ? Number(req.query.days) : 30;
-  res.json(await require('../lib/dashboards').seller(req.dealer.id, scope(req), days));
+  const sc = scope(req);
+  if (req.query.lot !== undefined && req.query.lot !== '' && /^\d{1,10}$/.test(String(req.query.lot))) { sc.sql += ' AND COALESCE(c.lot_id, 0) = ?'; sc.p.push(Number(req.query.lot)); }
+  res.json(await require('../lib/dashboards').seller(req.dealer.id, sc, days));
 });
 // The monthly report email (lib/dealer-report.js): the owner or a manager switches it on or off for the business
 r.post('/report', requireDealer, onlyRoles('owner', 'manager'), async (req, res) => {
@@ -416,6 +422,10 @@ const cleanForm = (req, _res, next) => { if (req.body) { delete req.body.feature
 
 r.post('/cars', requireDealer, limiter(60, 60, 'Too many cars added in an hour. Please wait a little.'), carForm, cleanForm, validate('car'), async (req, res) => {
   if (!req.valid.vin) return res.status(422).json({ code: 'VIN_INVALID', error: 'Enter the VIN (or chassis number) first.', field: 'vin' });
+  // Which lot the car is at (a team member linked to lots defaults to their first one)
+  const wanted = req.body.lotId !== undefined && req.body.lotId !== '' ? req.body.lotId : (req.memberLots ? req.memberLots[0] : 0);
+  const at = await lots.pick(req.dealer.id, wanted, req.memberLots);
+  if (at.error) return res.status(400).json({ error: at.error, field: at.field });
   const v = carValues(req.valid);
   v.location = whereFrom(req.dealer, v.location);
   v.featured = 0;
@@ -436,6 +446,7 @@ r.post('/cars', requireDealer, limiter(60, 60, 'Too many cars added in an hour. 
       VALUES (?, ?, ?, ?, ?, ?, ${cols.map(() => '?').join(', ')})`, [slug, J(urls), req.dealer.id, reg.ref, vinPhoto, req.user.id, ...cols.map((c) => v[c])]));
   } catch (e) { discard([...urls, vinPhoto]); throw e; }
   await require('../lib/car-slug').assign(q, ins.insertId, v.title);
+  await lots.place(ins.insertId, at.lot, req.dealer);
   fingerprint(ins.insertId, urls, photos).catch(() => {});
   if (v.status === 'pending' && isPersonal(req.dealer)) mail.send({ to: config.email, ...mail.templates.staffCarToCheck(req.dealer.business_name, v.title) }).catch((e) => console.error('Staff email failed:', e.message));
   if (v.status === 'available') {
@@ -451,6 +462,8 @@ r.put('/cars/:id', requireDealer, carForm, cleanForm, validate('car'), async (re
   if (!car) return res.status(404).json({ error: 'Not found' });
   const before = await one('SELECT * FROM cars WHERE id = ?', [car.id]); // for saved-car alerts (price, status, photos)
   if (!req.valid.vin) return res.status(422).json({ code: 'VIN_INVALID', error: 'Enter the VIN (or chassis number).', field: 'vin' });
+  const at = await lots.pick(req.dealer.id, req.body.lotId !== undefined && req.body.lotId !== '' ? req.body.lotId : (before.lot_id || 0), req.memberLots);
+  if (at.error) return res.status(400).json({ error: at.error, field: at.field });
   const v = carValues(req.valid);
   v.location = whereFrom(req.dealer, v.location);
   delete v.featured;
@@ -474,6 +487,7 @@ r.put('/cars/:id', requireDealer, carForm, cleanForm, validate('car'), async (re
     await registry.guarded(reg.ref, req.dealer.id, () => q(`UPDATE cars SET ${cols.map((c) => `${c} = ?`).join(', ')}, photos = ?, vehicle_id_ref = ?${vp ? ', vin_photo = ?' : ''}${recheck ? ', reviewed_at = NULL, reviewed_by = NULL' : ''} WHERE id = ? AND dealer_id = ?`,
       [...cols.map((c) => v[c]), J([...keep, ...added]), reg.ref, ...(vp ? [vinPhoto] : []), car.id, req.dealer.id]));
   } catch (e) { discard([...added, vinPhoto]); throw e; }
+  await lots.place(car.id, at.lot, req.dealer);
   fingerprint(car.id, added, files).catch(() => {});
   const saved = await one(`SELECT ${CAR_COLS} FROM cars WHERE id = ?`, [car.id]);
   if (saved.status === 'available') require('../lib/seo').notify(require('../lib/seo').carPaths(saved));
@@ -526,7 +540,7 @@ async function stepOk(req, res) {
   return false;
 }
 r.get('/team', requireDealer, onlyRoles('owner', 'manager'), async (req, res) => {
-  const members = await q(`SELECT u.id, u.name, u.email, m.role, m.created_at FROM dealer_members m JOIN users u ON u.id = m.user_id WHERE m.dealer_id = ? ORDER BY m.id`, [req.dealer.id]);
+  const members = await q(`SELECT u.id, u.name, u.email, m.role, m.lot_ids, m.created_at FROM dealer_members m JOIN users u ON u.id = m.user_id WHERE m.dealer_id = ? ORDER BY m.id`, [req.dealer.id]);
   const invites = await q('SELECT id, email, role, expires_at, created_at FROM dealer_invites WHERE dealer_id = ? AND used_at IS NULL AND expires_at > ? ORDER BY id DESC', [req.dealer.id, sqlTime(0)]);
   res.json({ members, invites, canInvite: req.role === 'owner' && !isPersonal(req.dealer) && req.dealer.status === 'approved' });
 });
@@ -564,6 +578,68 @@ r.delete('/team/invites/:id', requireDealer, onlyRoles('owner'), async (req, res
   await q('UPDATE dealer_invites SET expires_at = ? WHERE id = ? AND dealer_id = ? AND used_at IS NULL', [sqlTime(0), req.params.id, req.dealer.id]);
   res.json({ ok: true });
 });
+// Link a team member to lots (Dec 2026): they then see and manage only the cars and buyer requests of those lots.
+// lots = list of lot ids (0 = main address); an empty list = every lot. Owners always see every lot.
+r.put('/team/:userId/lots', requireDealer, onlyRoles('owner'), limiter(60, 60), async (req, res) => {
+  if (!isId(req.params.userId)) return res.status(404).json({ error: 'Not found' });
+  const m = await one("SELECT id, role FROM dealer_members WHERE dealer_id = ? AND user_id = ? AND role <> 'owner'", [req.dealer.id, req.params.userId]);
+  if (!m) return res.status(404).json({ error: 'Not found' });
+  const own = (await q('SELECT id FROM dealer_lots WHERE dealer_id = ?', [req.dealer.id])).map((x) => Number(x.id));
+  const want = [...new Set((Array.isArray(req.body && req.body.lots) ? req.body.lots : []).map(Number))].filter((n) => n === 0 || own.includes(n));
+  await q('UPDATE dealer_members SET lot_ids = ? WHERE id = ?', [want.length ? JSON.stringify(want) : null, m.id]);
+  res.json({ ok: true, lots: want });
+});
+
+// ---------- Car lots (Dec 2026, lib/lots.js) ----------
+r.get('/lots', requireDealer, async (req, res) => {
+  const out = await lots.list(req.dealer.id);
+  const mine = req.memberLots;
+  res.json({ ...out, lots: mine ? out.lots.filter((l) => mine.includes(Number(l.id))) : out.lots, mainAllowed: !mine || mine.includes(0),
+    main: { name: 'Main address', state: req.dealer.state, lga: req.dealer.lga, address: req.dealer.address, status: 'active', cars: out.main },
+    limit: lots.limitFor(req.dealer), canEdit: ['owner', 'manager'].includes(req.role) && !isPersonal(req.dealer) });
+});
+r.post('/lots', requireDealer, onlyRoles('owner', 'manager'), limiter(60, 30), async (req, res) => {
+  if (isPersonal(req.dealer)) return res.status(403).json({ error: 'Car lots are for dealers. Register as a dealer to add lots.' });
+  const c = lots.clean(req.body);
+  if (c.error) return res.status(400).json(c);
+  const n = Number((await one('SELECT COUNT(*) AS n FROM dealer_lots WHERE dealer_id = ?', [req.dealer.id])).n) || 0;
+  if (n >= lots.limitFor(req.dealer)) return res.status(400).json({ error: `You can add up to ${lots.limitFor(req.dealer)} car lots. Contact us if you need more.` });
+  const v = c.v;
+  const ins = await q('INSERT INTO dealer_lots (dealer_id, name, state, lga, address, phone, whatsapp) VALUES (?, ?, ?, ?, ?, ?, ?)', [req.dealer.id, v.name, v.state, v.lga, v.address, v.phone, v.whatsapp]);
+  await q("INSERT INTO verification_events (dealer_id, step, result, actor_id, note) VALUES (?, 'lot', 'added', ?, ?)", [req.dealer.id, req.user.id, `${v.name}: ${v.address}, ${v.lga}, ${v.state}`]);
+  res.status(201).json({ id: ins.insertId, ...(await lots.list(req.dealer.id)) });
+});
+r.put('/lots/:id', requireDealer, onlyRoles('owner', 'manager'), limiter(60, 60), async (req, res) => {
+  const lot = isId(req.params.id) && await one('SELECT * FROM dealer_lots WHERE id = ? AND dealer_id = ?', [req.params.id, req.dealer.id]);
+  if (!lot) return res.status(404).json({ error: 'Car lot not found' });
+  const c = lots.clean(req.body);
+  if (c.error) return res.status(400).json(c);
+  const v = c.v;
+  await q('UPDATE dealer_lots SET name = ?, state = ?, lga = ?, address = ?, phone = ?, whatsapp = ? WHERE id = ?', [v.name, v.state, v.lga, v.address, v.phone, v.whatsapp, lot.id]);
+  if (v.state !== lot.state || v.lga !== lot.lga) await lots.moveCars({ id: lot.id, state: v.state, lga: v.lga });
+  await q("INSERT INTO verification_events (dealer_id, step, result, actor_id, note) VALUES (?, 'lot', 'changed', ?, ?)", [req.dealer.id, req.user.id, `${v.name}: ${v.address}, ${v.lga}, ${v.state}`]);
+  require('../lib/memo').clear();
+  res.json(await lots.list(req.dealer.id));
+});
+// Remove a lot: its cars move to another lot or to the main address (moveTo = lot id, or 0)
+r.delete('/lots/:id', requireDealer, onlyRoles('owner', 'manager'), limiter(60, 30), async (req, res) => {
+  const lot = isId(req.params.id) && await one('SELECT * FROM dealer_lots WHERE id = ? AND dealer_id = ?', [req.params.id, req.dealer.id]);
+  if (!lot) return res.status(404).json({ error: 'Car lot not found' });
+  const to = Number((req.body && req.body.moveTo) || req.query.moveTo || 0);
+  if (to === Number(lot.id)) return res.status(400).json({ error: 'Choose a different lot for its cars.' });
+  const dest = await lots.pick(req.dealer.id, to, null);
+  if (dest.error) return res.status(400).json(dest);
+  for (const c of await q('SELECT id FROM cars WHERE lot_id = ?', [lot.id])) await lots.place(c.id, dest.lot, req.dealer);
+  await q('DELETE FROM dealer_lots WHERE id = ?', [lot.id]);
+  for (const m of await q('SELECT id, lot_ids FROM dealer_members WHERE dealer_id = ? AND lot_ids IS NOT NULL', [req.dealer.id])) {
+    const left = (lots.memberLots('lister', m.lot_ids) || []).filter((n) => n !== Number(lot.id));
+    await q('UPDATE dealer_members SET lot_ids = ? WHERE id = ?', [left.length ? JSON.stringify(left) : JSON.stringify([to]), m.id]);
+  }
+  await q("INSERT INTO verification_events (dealer_id, step, result, actor_id, note) VALUES (?, 'lot', 'removed', ?, ?)", [req.dealer.id, req.user.id, lot.name]);
+  require('../lib/memo').clear();
+  res.json(await lots.list(req.dealer.id));
+});
+
 // Ask for a code before a team change (the page then sends it with the change)
 r.post('/step-up', requireDealer, onlyRoles('owner'), limiter(60, 6), async (req, res) => {
   await stepup.sendCode(await one('SELECT id, name, email FROM users WHERE id = ?', [req.user.id]), 'a team change');

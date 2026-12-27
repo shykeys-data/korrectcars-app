@@ -406,15 +406,15 @@ function SharePanel({ d, onChange }) {
 // day-by-day charts for views, WhatsApp taps and buyer requests, what buyers asked for, and a health check per car.
 const REQ_KIND = { viewing: 'Viewing requests', offer: 'Price offers', bnpl: 'Pay Small Small', contact: 'Messages' };
 const jump = (id) => { const el = document.getElementById(id); if (el) el.scrollIntoView({ behavior: 'smooth', block: 'start' }); };
-function SellerDash({ all }) {
-  const [days, setDays] = useState(30);
-  const { data: d } = useApi(`/dealer/dashboard?days=${days}`, [days]);
+function SellerDash({ all, lots = [] }) {
+  const [days, setDays] = useState(30); const [lot, setLot] = useState('');
+  const { data: d } = useApi(`/dealer/dashboard?days=${days}${lot !== '' ? '&lot=' + lot : ''}`, [days, lot]);
   if (!d) return <div className="box"><Loading /></div>;
   const band = (n) => (n >= 80 ? 'good' : n >= 55 ? 'mid' : 'low');
   return (
     <>
       <div className="box">
-        <div className="dash-head"><div><h2>Your dashboard</h2><div className="small muted">Last {days} days, compared with the {days} days before. Buyers count once per car per day; search engines, our staff and your team are not counted.</div></div><Period days={days} onChange={setDays} /></div>
+        <div className="dash-head"><div><h2>Your dashboard</h2><div className="small muted">Last {days} days, compared with the {days} days before. Buyers count once per car per day; search engines, our staff and your team are not counted.</div></div><div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>{lots.length > 0 && <select aria-label="Car lot" className="dash-period" value={lot} onChange={(e) => setLot(e.target.value)}><option value="">All lots</option><option value="0">Main address</option>{lots.map((l) => <option key={l.id} value={String(l.id)}>{l.name}</option>)}</select>}<Period days={days} onChange={setDays} /></div></div>
         <h3 style={{ marginBottom: 8 }}>To do</h3>
         <Todo items={d.todo.map((t) => ({ ...t, onClick: t.anchor ? () => jump(t.anchor) : undefined }))} empty="Nothing waiting. Your listings look good." />
         <div className="kpis kpis-sm" style={{ marginTop: 16 }}>
@@ -465,6 +465,8 @@ export function DealerHome() {
   const me = useApi(user ? '/dealer/me' : null, [user && user.id]);
   const cars = useApi(me.data && me.data.dealer ? '/dealer/cars' : null, [me.data && me.data.dealer && me.data.dealer.id]);
   const stats = useApi(me.data && me.data.dealer ? '/dealer/stats' : null, [me.data && me.data.dealer && me.data.dealer.id]);
+  const lotsApi = useApi(me.data && me.data.dealer ? '/dealer/lots' : null, [me.data && me.data.dealer && me.data.dealer.id]);
+  const [lotView, setLotView] = useState('all');
   if (user === undefined || (user && !me.data)) return <Loading />;
   if (!user) { go('/login?next=/dealer', { replace: true }); return <Loading />; }
   const d = me.data.dealer;
@@ -473,7 +475,10 @@ export function DealerHome() {
   const st = (personal ? SELLER_STATUS : STATUS)[d.status] || STATUS.draft;
   const carStatus = personal && d.status !== 'approved' ? { ...CAR_STATUS, pending: ['Waiting for our check', 'tag-warn'] } : CAR_STATUS;
   const canList = !['rejected', 'suspended'].includes(d.status);
-  const list = (cars.data && cars.data.cars) || [];
+  const allCars = (cars.data && cars.data.cars) || [];
+  const lotList = (lotsApi.data && lotsApi.data.lots) || [];
+  const lotName = (id) => (!id ? 'Main address' : (lotList.find((l) => Number(l.id) === Number(id)) || {}).name || 'Lot');
+  const list = lotView === 'all' ? allCars : allCars.filter((c) => String(c.lot_id || 0) === lotView);
   const boost = async (c, on) => { try { await api(`/dealer/cars/${c.id}/boost`, { method: 'POST', body: { on } }); cars.reload(); } catch (e) { window.alert(e.message); } };
   const setStatus = async (c, status) => { try { await api(`/dealer/cars/${c.id}/status`, { method: 'POST', body: { status } }); cars.reload(); } catch (e) { window.alert(e.message); } };
   return (
@@ -491,17 +496,19 @@ export function DealerHome() {
         <div className="box kpi"><div className="small muted">Cars for sale</div><div className="v">{d.liveCars}{d.liveLimit ? <span className="small muted"> / {d.liveLimit}</span> : null}</div>{d.liveLimit ? <div className="small muted">{!personal ? 'limit for your first 3 months' : d.status === 'approved' ? 'limit for Verified Sellers' : 'limit until your ID is checked'}</div> : null}</div>
         <div className="box kpi"><div className="small muted">All your cars</div><div className="v">{list.length}</div></div>
       </div>
-      <SellerDash all={stats.data} />
+      <SellerDash all={stats.data} lots={lotList} />
+      {!personal && <LotsPanel onChange={cars.reload} />}
       <SharePanel d={d} onChange={me.reload} />
       {!personal && ['owner', 'manager'].includes(d.role) && <LogoPanel d={d} onChange={me.reload} />}
       <BoostPanel onChange={cars.reload} />
       <BuyerRequests />
       <div className="box">
-        <h2>Your cars</h2>
+        <div className="dash-head"><h2>Your cars</h2>{lotList.length > 0 && <select aria-label="Show cars at" className="dash-period" value={lotView} onChange={(e) => setLotView(e.target.value)}>
+          <option value="all">All lots ({allCars.length})</option><option value="0">Main address</option>{lotList.map((l) => <option key={l.id} value={String(l.id)}>{l.name}</option>)}</select>}</div>
         {cars.loading && !cars.data ? <Loading /> : !list.length ? <p className="muted">No cars yet. {canList && <Link to="/dealer/cars/new">Add your first car</Link>}</p> : (
           <div className="scroll-x"><table className="tbl"><thead><tr><th>Car</th><th>Price</th><th className="num">Views today</th><th className="num">This week</th><th className="num">This month</th><th className="num">All time</th><th className="num">Buyer requests</th><th>Status</th><th /></tr></thead><tbody>
             {list.map((c) => <tr key={c.id}>
-              <td><div style={{ display: 'flex', gap: 12, alignItems: 'center' }}><img className="thumb" src={rs(firstPhoto(c), 400)} alt="" /><div><b>{c.title}</b><div className="small muted">VIN …{String(c.vin || '').slice(-6)} · added {date(c.created_at)}</div></div></div></td>
+              <td><div style={{ display: 'flex', gap: 12, alignItems: 'center' }}><img className="thumb" src={rs(firstPhoto(c), 400)} alt="" /><div><b>{c.title}</b><div className="small muted">VIN …{String(c.vin || '').slice(-6)} · added {date(c.created_at)}{lotList.length > 0 ? ` · ${lotName(c.lot_id)}` : ''}</div></div></div></td>
               <td>{priceText(c)}</td><td className="num">{c.views_today}</td><td className="num">{c.views_week}</td><td className="num">{c.views_month}</td><td className="num">{c.views}</td><td className="num">{c.enquiries}{c.enquiries_week ? <span className="small muted"> ({c.enquiries_week} this week)</span> : null}</td><td><Tag s={c.status} map={carStatus} /></td>
               <td style={{ whiteSpace: 'nowrap', textAlign: 'right' }}>
                 {c.status === 'available' && <Link to={'/cars/' + c.slug} className="btn btn-line btn-sm" target="_blank">View</Link>}{' '}
@@ -595,8 +602,24 @@ function BuyerRequests() {
 
 // Team (dealers): the owner invites a manager or a lister by email; managers can see the team
 const ROLE_TEXT = { owner: 'Owner', manager: 'Manager (everything except the team)', lister: 'Lister (adds cars, edits their own)' };
+// Which lots a team member works at (owner only). None ticked = every lot.
+function MemberLots({ m, lots, canEdit, onSaved }) {
+  let cur = []; try { cur = (typeof m.lot_ids === 'string' ? JSON.parse(m.lot_ids) : m.lot_ids) || []; } catch (_e) { cur = []; }
+  const [sel, setSel] = useState(cur.map(Number)); const [err, setErr] = useState(''); const [ok, setOk] = useState(false);
+  const all = [{ id: 0, name: 'Main address' }, ...lots.lots];
+  const save = async (next) => { setSel(next); setErr(''); setOk(false); try { await api(`/dealer/team/${m.id}/lots`, { method: 'PUT', body: { lots: next } }); setOk(true); onSaved && onSaved(); } catch (e) { setErr(e.message); } };
+  if (!canEdit) return <div className="small muted">Lots: {sel.length ? all.filter((l) => sel.includes(Number(l.id))).map((l) => l.name).join(', ') : 'all lots'}</div>;
+  return (
+    <fieldset className="lot-pick"><legend className="small muted">Works at {sel.length ? '' : '(all lots)'}</legend>
+      {all.map((l) => <label key={l.id} className="small"><input type="checkbox" checked={sel.includes(Number(l.id))} onChange={(e) => save(e.target.checked ? [...sel, Number(l.id)] : sel.filter((x) => x !== Number(l.id)))} /> {l.name}</label>)}
+      {ok && <span className="small" style={{ color: 'var(--ok)' }}>Saved</span>}{err && <span className="small" style={{ color: 'var(--bad)' }}>{err}</span>}
+    </fieldset>
+  );
+}
+
 function TeamPanel() {
   const { data, reload } = useApi('/dealer/team');
+  const { data: lotsData } = useApi('/dealer/lots');
   const [f, setF] = useState({ email: '', role: 'lister' }); const [code, setCode] = useState(''); const [needCode, setNeedCode] = useState(null);
   const [err, setErr] = useState(''); const [msg, setMsg] = useState(''); const [busy, setBusy] = useState(false);
   if (!data) return null;
@@ -614,7 +637,8 @@ function TeamPanel() {
     <div className="box">
       <h2>Your team</h2>
       <p className="small muted" style={{ marginTop: 0 }}>Each person signs in with their own email. {ROLE_TEXT.manager}; {ROLE_TEXT.lister.toLowerCase()}.</p>
-      {data.members.map((m) => <div className="row" key={m.id}><div><b>{m.name}</b> <span className="small muted">{m.email} · {ROLE_TEXT[m.role] || m.role}</span></div>
+      {data.members.map((m) => <div className="row" key={m.id} style={{ flexWrap: 'wrap' }}><div><b>{m.name}</b> <span className="small muted">{m.email} · {ROLE_TEXT[m.role] || m.role}</span>
+          {lotsData && lotsData.lots.length > 0 && m.role !== 'owner' && <MemberLots m={m} lots={lotsData} canEdit={data.canInvite} onSaved={reload} />}</div>
         {data.canInvite && m.role !== 'owner' && <button className="btn btn-line btn-sm" disabled={busy} onClick={() => remove(m)}>Remove</button>}</div>)}
       {data.invites.map((i) => <div className="row" key={i.id}><div className="small">Invited: {i.email} ({i.role}) · until {date(i.expires_at)}</div>
         {data.canInvite && <button className="btn btn-line btn-sm" onClick={() => run(() => api(`/dealer/team/invites/${i.id}`, { method: 'DELETE' }))}>Cancel</button>}</div>)}
@@ -628,6 +652,70 @@ function TeamPanel() {
         <select className="input" aria-label="Role" value={f.role} onChange={(e) => setF({ ...f, role: e.target.value })} style={{ flex: 1, minWidth: 140 }}><option value="lister">Lister</option><option value="manager">Manager</option></select>
         <button className="btn btn-dark" disabled={busy || !f.email}>Invite</button></form>}
       {!data.canInvite && data.members.length < 2 && <p className="small muted">You can add people once your business is approved.</p>}
+    </div>
+  );
+}
+
+// ---------- Car lots (Dec 2026, server/lib/lots.js) ----------
+// Dealers with more than one lot add each one: in the same LGA, other LGAs or other states. Each car is placed at a lot
+// and shows that lot's State and LGA; a lot can have its own phone and WhatsApp so buyers reach the right yard.
+const LOT0 = { name: '', state: '', lga: '', address: '', phone: '', whatsapp: '' };
+function LotForm({ lot, onDone, onCancel }) {
+  const [f, setF] = useState(lot ? { ...LOT0, ...lot, phone: lot.phone || '', whatsapp: lot.whatsapp || '' } : LOT0);
+  const [err, setErr] = useState(''); const [field, setField] = useState(''); const [busy, setBusy] = useState(false);
+  const set = (k) => (e) => setF({ ...f, [k]: e.target.value });
+  const save = async (e) => {
+    e.preventDefault(); setErr(''); setField(''); setBusy(true);
+    try { await api('/dealer/lots' + (lot ? '/' + lot.id : ''), { method: lot ? 'PUT' : 'POST', body: f }); onDone(); } catch (e2) { setErr(e2.message); setField((e2.data && e2.data.field) || ''); } finally { setBusy(false); }
+  };
+  const id = 'lot-' + (lot ? lot.id : 'new');
+  return (
+    <form onSubmit={save} className="lot-form" noValidate>
+      {err && <div className="err" role="alert">{err}</div>}
+      <div className="grid2">
+        <div className="field"><label className="f" htmlFor={id + '-name'}>Lot name</label><input id={id + '-name'} className="input" value={f.name} onChange={set('name')} placeholder="e.g. Ikeja yard, Lekki showroom" maxLength={80} aria-invalid={field === 'name'} /></div>
+        <div className="field"><label className="f" htmlFor={id + '-addr'}>Street address</label><input id={id + '-addr'} className="input" value={f.address} onChange={set('address')} placeholder="12 Allen Avenue" maxLength={250} aria-invalid={field === 'address'} /></div>
+        <div className="field"><label className="f" htmlFor={id + '-state'}>State</label><select id={id + '-state'} className="input" value={f.state} onChange={(e) => setF({ ...f, state: e.target.value, lga: '' })} aria-invalid={field === 'state'}><option value="">Choose state</option>{STATES.map((x) => <option key={x}>{x}</option>)}</select></div>
+        <div className="field"><label className="f" htmlFor={id + '-lga'}>LGA</label><select id={id + '-lga'} className="input" disabled={!f.state} value={f.lga} onChange={set('lga')} aria-invalid={field === 'lga'}><option value="">{f.state ? `Choose LGA in ${f.state}` : 'Choose a state first'}</option>{lgasOf(f.state).map((x) => <option key={x}>{x}</option>)}</select></div>
+        <div className="field"><label className="f" htmlFor={id + '-wa'}>WhatsApp for this lot (optional)</label><input id={id + '-wa'} className="input" inputMode="tel" value={f.whatsapp} onChange={set('whatsapp')} placeholder="Empty = your main WhatsApp" aria-invalid={field === 'whatsapp'} /></div>
+        <div className="field"><label className="f" htmlFor={id + '-ph'}>Phone for this lot (optional)</label><input id={id + '-ph'} className="input" inputMode="tel" value={f.phone} onChange={set('phone')} placeholder="Empty = your main number" aria-invalid={field === 'phone'} /></div>
+      </div>
+      <div style={{ display: 'flex', gap: 8 }}><button className="btn btn-red btn-sm" disabled={busy}>{busy ? 'Saving…' : lot ? 'Save lot' : 'Add lot'}</button><button type="button" className="btn btn-line btn-sm" onClick={onCancel}>Cancel</button></div>
+    </form>
+  );
+}
+function LotsPanel({ onChange }) {
+  const { data, reload } = useApi('/dealer/lots');
+  const [edit, setEdit] = useState(null); const [err, setErr] = useState('');
+  const [removing, setRemoving] = useState(null); const [moveTo, setMoveTo] = useState('0');
+  if (!data || (!data.canEdit && !data.lots.length)) return null;
+  const done = () => { setEdit(null); reload(); onChange && onChange(); };
+  const remove = async () => {
+    try { await api(`/dealer/lots/${removing.id}`, { method: 'DELETE', body: { moveTo: Number(moveTo) } }); setRemoving(null); done(); } catch (e) { setErr(e.message); }
+  };
+  const row = (l, main) => (
+    <li key={main ? 'main' : l.id} className={l.status === 'hidden' ? 'hidden-lot' : ''}>
+      <div className="row" style={{ border: 0, padding: 0, gap: 10, alignItems: 'flex-start' }}>
+        <div style={{ minWidth: 0 }}><b>{l.name}</b> {main && <span className="tag tag-grey">from sign-up</span>} {l.status === 'hidden' && <span className="tag tag-bad">Hidden by Korrect Cars</span>}
+          <div className="small muted">{[l.address, l.lga, l.state].filter(Boolean).join(', ')}</div>
+          <div className="small muted">{l.cars.live} for sale · {l.cars.total} in all{!main && (l.whatsapp || l.phone) ? ` · own number ${l.whatsapp || l.phone}` : !main ? ' · uses your main number' : ''}</div>
+          {l.status === 'hidden' && l.note && <p className="note small" style={{ marginTop: 6 }}><b>Why:</b> {l.note} Fix the address, then ask us to show it again; or move its cars to another lot.</p>}</div>
+        {!main && data.canEdit && <div style={{ display: 'flex', gap: 6 }}><button className="btn btn-line btn-sm" onClick={() => setEdit(l.id)}>Edit</button><button className="btn btn-line btn-sm" onClick={() => { setRemoving(l); setMoveTo('0'); }}>Remove</button></div>}
+      </div>
+      {removing && removing.id === l.id && <div className="note" style={{ marginTop: 8 }}>
+        {l.cars.total > 0 ? <><label className="small" htmlFor={'mv-' + l.id}>Its {l.cars.total} car{l.cars.total === 1 ? '' : 's'} move to: </label>
+          <select id={'mv-' + l.id} value={moveTo} onChange={(e) => setMoveTo(e.target.value)}><option value="0">Main address</option>{data.lots.filter((x) => x.id !== l.id && x.status === 'active').map((x) => <option key={x.id} value={String(x.id)}>{x.name}</option>)}</select></> : <span className="small">Remove this lot?</span>}
+        {' '}<button className="btn btn-red btn-sm" onClick={remove}>Remove lot</button> <button className="btn btn-line btn-sm" onClick={() => setRemoving(null)}>Keep it</button></div>}
+      {edit === l.id && <LotForm lot={l} onDone={done} onCancel={() => setEdit(null)} />}
+    </li>
+  );
+  return (
+    <div className="box" id="lots">
+      <div className="dash-head"><h2>Your car lots</h2>{data.canEdit && edit !== 'new' && data.lots.length < data.limit && <button className="btn btn-dark btn-sm" onClick={() => setEdit('new')}>+ Add a car lot</button>}</div>
+      <p className="small muted">Have more than one yard or showroom, in the same area or in other LGAs and states? Add each lot, then pick the lot when you add a car. Buyers see the lot's area in search and on the car, and reach the lot's own number if you give one. Up to {data.limit} lots.</p>
+      {err && <div className="err" role="alert">{err}</div>}
+      {edit === 'new' && <LotForm onDone={done} onCancel={() => setEdit(null)} />}
+      <ul className="health">{row(data.main, true)}{data.lots.map((l) => row(l, false))}</ul>
     </div>
   );
 }
@@ -671,12 +759,26 @@ export function DealerInvite() {
 
 // ---------- /dealer/cars/new and /dealer/cars/:id ----------
 const EMPTY = { title: '', make: '', model: '', body: '', trim: '', year: '', price: '', callForPrice: false, mileage: '', engine: '', transmission: 'Automatic', drivetrain: '', fuel: 'Petrol', color: '', interior: '', condition: 'Foreign Used', location: 'Lagos', vin: '', description: '', features: '', specsText: '', status: 'available' };
+// Which car lot the car is at (only shown when the dealer has lots). The car takes the lot's State and LGA.
+function LotPicker({ lots, value, onChange }) {
+  if (!lots || (!lots.lots.length && lots.mainAllowed)) return null;
+  const opts = [...(lots.mainAllowed ? [{ id: 0, name: 'Main address', state: lots.main.state, lga: lots.main.lga }] : []), ...lots.lots.filter((l) => l.status === 'active')];
+  const cur = value !== undefined && value !== '' ? value : String(opts[0] ? opts[0].id : 0);
+  return (
+    <div className="field"><label className="f" htmlFor="dc-lot">Car lot (where buyers see the car)</label>
+      <select id="dc-lot" className="input" value={cur} onChange={(e) => onChange(e.target.value)}>
+        {opts.map((l) => <option key={l.id} value={String(l.id)}>{l.name} · {[l.lga, l.state].filter(Boolean).join(', ')}</option>)}</select>
+      <div className="hint">The car shows this lot's State and LGA in search, and buyers reach this lot's number if it has one.</div></div>
+  );
+}
+
 export function DealerCarForm({ id }) {
   const isNew = !id;
   useTitle((isNew ? 'Add a car' : 'Edit car') + ' | Korrect Cars');
   const { go } = useRouter();
   const existing = useApi(isNew ? null : '/dealer/cars/' + id);
   const catalog = useApi('/catalog');
+  const lotsApi = useApi('/dealer/lots');
   const [f, setF] = useState(EMPTY);
   const [keep, setKeep] = useState([]);
   const [vinState, setVinState] = useState(isNew ? null : { state: 'yours' });
@@ -686,9 +788,11 @@ export function DealerCarForm({ id }) {
   const [pick, setPick] = useState({ choices: {}, withEngine: {} });
   useEffect(() => {
     const c = existing.data && existing.data.car; if (!c) return;
-    setF({ ...EMPTY, title: c.title, make: c.make, model: c.model, body: c.body, trim: c.trim_level || '', year: c.year || '', price: Number(c.price) > 0 ? c.price : '', callForPrice: !(Number(c.price) > 0), mileage: c.mileage || '', engine: c.engine || '', transmission: c.transmission || '', drivetrain: c.drivetrain || '', fuel: c.fuel || '', color: c.color || '', interior: c.interior || '', condition: c.car_condition || '', location: c.location || '', vin: c.vin || '', description: c.description || '', features: (c.features || []).join('\n'), specsText: (c.specs || []).map((r) => `${r[0]}: ${r[1]}`).join('\n'), status: ['sold', 'hidden'].includes(c.status) ? c.status : 'available' });
+    setF({ ...EMPTY, title: c.title, make: c.make, model: c.model, body: c.body, trim: c.trim_level || '', year: c.year || '', price: Number(c.price) > 0 ? c.price : '', callForPrice: !(Number(c.price) > 0), mileage: c.mileage || '', engine: c.engine || '', transmission: c.transmission || '', drivetrain: c.drivetrain || '', fuel: c.fuel || '', color: c.color || '', interior: c.interior || '', condition: c.car_condition || '', location: c.location || '', vin: c.vin || '', description: c.description || '', features: (c.features || []).join('\n'), specsText: (c.specs || []).map((r) => `${r[0]}: ${r[1]}`).join('\n'), status: ['sold', 'hidden'].includes(c.status) ? c.status : 'available', lotId: String(c.lot_id || 0) });
     setKeep(c.photos || []);
   }, [existing.data]);
+  // New cars start at the first lot this person may use (team members linked to lots)
+  useEffect(() => { const l = lotsApi.data; if (isNew && l && f.lotId === undefined) setF((p) => ({ ...p, lotId: String(l.mainAllowed ? 0 : (l.lots[0] ? l.lots[0].id : 0)) })); }, [lotsApi.data]); // eslint-disable-line
   if (!isNew && existing.error) return <Box title="Car not found"><p>This car is not on your list. <Link to="/dealer">Back to my cars</Link></p></Box>;
   if (!isNew && !existing.data) return <Loading />;
   const set = (k) => (e) => setF({ ...f, [k]: e.target.value });
@@ -770,6 +874,7 @@ export function DealerCarForm({ id }) {
           <div className="field"><label className="f" htmlFor="dc-cond">Condition</label><select id="dc-cond" className="input" value={f.condition} onChange={set('condition')}>{['Foreign Used', 'Nigerian Used', 'Brand New'].map((c) => <option key={c}>{c}</option>)}</select></div>
           <div className="field"><label className="f" htmlFor="dc-status">Show it</label><select id="dc-status" className="input" value={f.status} onChange={set('status')}><option value="available">For sale</option><option value="hidden">Hidden (draft)</option><option value="sold">Sold</option></select></div>
         </div>
+        <LotPicker lots={lotsApi.data} value={f.lotId} onChange={(v) => setF({ ...f, lotId: v })} />
         <FeatureTicks f={f} setF={setF} id="dc" />
         <div className="field"><label className="f" htmlFor="dc-specs">Specs (Label: value per line)</label><textarea id="dc-specs" className="input" rows={5} value={f.specsText} onChange={set('specsText')} /></div>
         <DescriptionField f={f} setF={setF} id="dc" />

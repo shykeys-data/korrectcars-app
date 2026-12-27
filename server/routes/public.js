@@ -289,20 +289,25 @@ async function carDetail(slug) {
   car.seller_type = !seller || seller.kind !== 'personal' ? 'dealer' : seller.status === 'approved' ? 'verified' : 'private';
   car.seller_slug = seller && seller.id !== 1 && seller.status === 'approved' ? seller.slug : null;
   car.seller = (seller && seller.business_name) || 'Korrect Cars';
-  car.seller_whatsapp = (seller && seller.whatsapp) || null; car.seller_phone = (seller && seller.phone) || null;
+  // The car lot it is at (migration 020): its name and address, and its own number when it has one
+  const lot = car.lot_id ? await one("SELECT id, name, state, lga, address, phone, whatsapp, status FROM dealer_lots WHERE id = ? AND status = 'active'", [car.lot_id]).catch(() => null) : null;
+  const reach = require('../lib/lots').contactFor(seller, seller && seller.id !== 1 ? lot : null);
+  car.seller_whatsapp = reach.whatsapp; car.seller_phone = reach.phone;
+  car.lot = lot && seller && seller.id !== 1 ? { name: lot.name, address: lot.address, state: lot.state, lga: lot.lga } : null;
   // The car's own place if staff set one, else its seller's
   if (car.state) car.lga = car.lga || null; else { car.state = (seller && seller.state) || null; car.lga = (seller && seller.lga) || null; }
-  for (const k of ['vin', 'old_slug', 'vin_photo', 'vehicle_id_ref', 'live_key', 'created_by', 'reviewed_by', 'reviewed_at']) delete car[k]; // staff only
+  for (const k of ['vin', 'old_slug', 'vin_photo', 'vehicle_id_ref', 'live_key', 'created_by', 'reviewed_by', 'reviewed_at', 'lot_id']) delete car[k]; // staff only
   boostFlag(cleanCar(car)); similar.forEach(cleanCar);
   return moved ? { car, similar, movedTo: car.slug } : { car, similar };
 }
 // WhatsApp from a car card: opens a chat with the car's seller (their own number, or Korrect Cars' for our stock)
 r.get('/wa/:slug', async (req, res) => {
-  let car = await one("SELECT id, dealer_id FROM cars WHERE slug = ? AND status IN ('available','reserved')", [String(req.params.slug)]);
-  if (!car) { const h = await one('SELECT car_id FROM car_slug_history WHERE slug = ?', [String(req.params.slug)]).catch(() => null); if (h) car = await one("SELECT id, dealer_id FROM cars WHERE id = ? AND status IN ('available','reserved')", [h.car_id]); }
+  let car = await one("SELECT id, dealer_id, lot_id FROM cars WHERE slug = ? AND status IN ('available','reserved')", [String(req.params.slug)]);
+  if (!car) { const h = await one('SELECT car_id FROM car_slug_history WHERE slug = ?', [String(req.params.slug)]).catch(() => null); if (h) car = await one("SELECT id, dealer_id, lot_id FROM cars WHERE id = ? AND status IN ('available','reserved')", [h.car_id]); }
   const d = car && car.dealer_id ? await one('SELECT id, whatsapp, phone FROM dealers WHERE id = ?', [car.dealer_id]) : null;
+  const lot = d && d.id !== 1 && car.lot_id ? await one("SELECT whatsapp, phone, status FROM dealer_lots WHERE id = ? AND status = 'active'", [car.lot_id]).catch(() => null) : null;
   const st = require('../lib/settings').current();
-  const num = String((d && d.id !== 1 && (d.whatsapp || d.phone)) || st.whatsapp || config.whatsapp).replace(/\D/g, '').replace(/^0/, '234');
+  const num = String((d && d.id !== 1 && require('../lib/lots').contactFor(d, lot).whatsapp) || st.whatsapp || config.whatsapp).replace(/\D/g, '').replace(/^0/, '234');
   res.set('Cache-Control', 'no-store').set('X-Robots-Tag', 'noindex');
   res.redirect(302, `https://wa.me/${num}?text=${encodeURIComponent(String(req.query.text || 'Hello').slice(0, 500))}`);
 });
@@ -343,10 +348,18 @@ async function sellerPage(slug) {
   const cars = await listCars({ dealer: d.slug, limit: 'all' });
   const sold = Number((await one("SELECT COUNT(*) AS n FROM cars WHERE dealer_id = ? AND status = 'sold'", [d.id])).n) || 0;
   const live = cars.filter((c) => c.status === 'available').length;
+  // Car lots (migration 020): where the dealer's cars are, with how many are for sale at each
+  const lotRows = d.kind === 'personal' ? [] : await q("SELECT id, name, state, lga, address, phone, whatsapp FROM dealer_lots WHERE dealer_id = ? AND status = 'active' ORDER BY id", [d.id]).catch(() => []);
+  const atLot = await q("SELECT lot_id, COUNT(*) AS n FROM cars WHERE dealer_id = ? AND status = 'available' GROUP BY lot_id", [d.id]).catch(() => []);
+  const nAt = Object.fromEntries(atLot.map((r) => [r.lot_id == null ? 0 : Number(r.lot_id), Number(r.n) || 0]));
+  const lotsOut = lotRows.length ? [{ id: 0, name: 'Main address', state: d.state, lga: d.lga, address: d.address, whatsapp: d.whatsapp, phone: d.phone, cars: nAt[0] || 0 },
+    ...lotRows.map((l) => ({ id: Number(l.id), name: l.name, state: l.state, lga: l.lga, address: l.address, whatsapp: l.whatsapp || d.whatsapp, phone: l.phone || d.phone, cars: nAt[Number(l.id)] || 0 }))].filter((l) => l.id !== 0 || l.cars > 0) : [];
+  const lotOf = Object.fromEntries((await q('SELECT id, lot_id FROM cars WHERE dealer_id = ?', [d.id])).map((r) => [Number(r.id), r.lot_id == null ? 0 : Number(r.lot_id)]));
+  for (const c of cars) c.lot = lotOf[Number(c.id)] || 0;
   return {
     seller: { slug: d.slug, kind: d.kind || 'business', type: d.kind === 'personal' ? 'verified' : 'dealer', name: d.business_name, state: d.state, lga: d.lga,
       address: d.kind === 'personal' ? null : d.address, about: d.about, whatsapp: d.whatsapp, phone: d.phone,
-      logo: d.kind === 'personal' ? null : d.logo_key || null, verifiedAt: d.verified_at, joinedAt: d.created_at, carsForSale: live, carsSold: sold, indexable: live >= SELLER_INDEX_MIN },
+      logo: d.kind === 'personal' ? null : d.logo_key || null, verifiedAt: d.verified_at, joinedAt: d.created_at, carsForSale: live, carsSold: sold, indexable: live >= SELLER_INDEX_MIN, lots: lotsOut },
     cars
   };
 }
