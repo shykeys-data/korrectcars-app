@@ -3,6 +3,7 @@
 import React, { useState, useEffect, useRef } from 'react';
 import { Link, useRouter, useApi, useApp, useTitle, naira, priceText, date, api, firstPhoto, waLink, rs, srcset, useLocalList, ContactUs } from '../lib/core.jsx';
 import { Loading, CarCard } from '../components/Bits.jsx';
+import { Kpi, fmt } from '../components/Dash.jsx';
 
 export function AuthPage({ mode, adminGate = false }) {
   useTitle(mode === 'login' ? 'Sign in | Korrect Cars' : 'Create account | Korrect Cars');
@@ -164,6 +165,56 @@ const REQ_TYPE = { viewing: 'Viewing request', offer: 'Price offer', bnpl: 'Pay 
 const PSS_STEPS = ['Application received', 'Sent to our credit partner', 'Partner decision', 'Approved: we sell you the car'];
 const pssStep = (st) => ({ new: 0, contacted: 1, viewing: 1, sent_to_bank: 2, won: 4 }[st] ?? 0);
 
+// The account overview (Dec 2026, server/lib/dashboards.js buyer()): saved cars and how their prices moved since saving,
+// requests in progress, the latest Pay Small Small application, saved searches with new cars, and cars like the saved ones.
+function Overview({ user, pick }) {
+  const d = useApi('/me/overview', [user.id]);
+  const x = d.data;
+  if (!x) return <Loading />;
+  const first = String(user.name || '').split(' ')[0];
+  const newCars = x.searches.reduce((n, s) => n + s.newThisWeek, 0);
+  return (
+    <>
+      <div><h2 style={{ margin: 0 }}>Hello{first ? `, ${first}` : ''}</h2><div className="small muted">Here is where your car search stands.</div></div>
+      <div className="kpis kpis-sm">
+        <Kpi label="Saved cars" value={fmt(x.saved.count)} sub={x.saved.sold ? `${x.saved.sold} now sold` : `${x.saved.live} still for sale`} onClick={() => pick('saved')} />
+        <Kpi label="Price drops on saved cars" value={fmt(x.saved.drops)} sub={x.saved.drops ? `${naira(x.saved.dropTotal)} off in total` : 'since you saved them'} onClick={() => pick('saved')} />
+        <Kpi label="Requests in progress" value={fmt(x.requests.open)} sub={`${x.requests.total} sent in all`} onClick={() => pick('requests')} />
+        <Kpi label="New cars for your searches" value={fmt(newCars)} sub="added in the last 7 days" onClick={() => pick('searches')} />
+      </div>
+      {x.pss && !['lost', 'closed'].includes(x.pss.status) && <div className="box">
+        <div className="dash-head"><h3>Your Pay Small Small application</h3><span className="small muted">#{x.pss.id} · {date(x.pss.created_at)}</span></div>
+        <ol className="track" style={{ marginTop: 12 }}>{PSS_STEPS.map((t, i) => <li key={t} className={i < pssStep(x.pss.status) ? 'done' : i === pssStep(x.pss.status) ? 'on' : ''}>{t}</li>)}</ol>
+        <button className="btn btn-line btn-sm" style={{ marginTop: 10 }} onClick={() => pick('requests')}>See all my requests</button>
+      </div>}
+      <div className="box">
+        <div className="dash-head"><h3>Your saved cars</h3>{x.saved.count > 0 && <button className="btn btn-line btn-sm" onClick={() => pick('saved')}>See all</button>}</div>
+        {!x.saved.cars.length ? <p className="muted">No saved cars yet. Tap Save on any car to follow its price. <Link to="/cars">Browse cars</Link></p>
+          : <div className="scroll-x"><table className="tbl" style={{ marginTop: 8 }}><thead><tr><th>Car</th><th className="num">Price now</th><th className="num">Since you saved it</th><th>Status</th></tr></thead><tbody>
+            {x.saved.cars.map((c) => <tr key={c.id}>
+              <td><div style={{ display: 'flex', gap: 10, alignItems: 'center' }}>{c.photo && <img className="thumb" src={rs(c.photo, 400)} alt="" />}<div><Link to={'/cars/' + c.slug}>{c.title}</Link><div className="small muted">saved {date(c.savedAt)}</div></div></div></td>
+              <td className="num">{naira(c.price)}</td>
+              <td className="num">{!c.savedPrice ? <span className="muted">–</span> : c.change < 0 ? <span className="down-price">▼ {naira(-c.change)}</span> : c.change > 0 ? <span className="up-price">▲ {naira(c.change)}</span> : <span className="muted">no change</span>}</td>
+              <td>{c.status === 'sold' ? <span className="tag tag-grey">Sold</span> : c.status === 'reserved' ? <span className="tag tag-warn">Reserved</span> : <span className="tag tag-ok">For sale</span>}</td>
+            </tr>)}</tbody></table></div>}
+      </div>
+      {x.searches.length > 0 && <div className="box">
+        <div className="dash-head"><h3>Your saved searches</h3><button className="btn btn-line btn-sm" onClick={() => pick('searches')}>Manage</button></div>
+        {x.searches.map((s) => <div className="row" key={s.id}><div style={{ minWidth: 0 }}><Link to={s.url}><b>{s.name}</b></Link><div className="small muted">{s.matches} in stock{s.newThisWeek ? ` · ${s.newThisWeek} new this week` : ''}{s.alerts ? ' · email alerts on' : ''}</div></div>{s.newThisWeek > 0 && <span className="tag tag-info">New</span>}</div>)}
+      </div>}
+      {x.similar.length > 0 && <div><h3>Cars like the ones you saved</h3><div className="cards">{x.similar.map((c) => <CarCard key={c.id} car={c} />)}</div></div>}
+      <div className="box">
+        <h3 style={{ marginTop: 0 }}>Before you buy</h3>
+        <ul className="small" style={{ margin: 0, paddingLeft: 20 }}>
+          <li><Link to="/vin-check">Run a free VIN check</Link> on any car you like, to see its accident and mileage history.</li>
+          <li>Check what the car should cost in our <Link to="/car-prices">price guides</Link>.</li>
+          <li>Spread the cost with <Link to="/pay-small-small">Pay Small Small</Link>.</li>
+        </ul>
+      </div>
+    </>
+  );
+}
+
 function SavedCars({ user }) {
   const saved = useLocalList('kc-saved');
   const d = useApi('/me/saved', [user.id, saved.list.length]);
@@ -260,7 +311,7 @@ export function Account() {
   useTitle('My account | Korrect Cars');
   const { user, setUser, cfg } = useApp();
   const { go, query } = useRouter();
-  const [view, setView] = useState(query.get('tab') || 'saved');
+  const [view, setView] = useState(query.get('tab') || 'overview');
   const [open, setOpen] = useState(null);
   const saved = useLocalList('kc-saved');
   const swap = !!(cfg && cfg.swap);
@@ -274,7 +325,7 @@ export function Account() {
   const logout = async (all) => { await api('/auth/' + (all ? 'logout-all' : 'logout'), { method: 'POST' }); setUser(null); go('/'); };
   const act = async (o, action) => { try { await api(`/swap/offers/${o.id}/respond`, { method: 'POST', body: { action } }); mine.reload(); } catch (e) { alertBox(e.message); } };
   const withdraw = async (l) => { await api(`/swap/listings/${l.id}/withdraw`, { method: 'POST' }); mine.reload(); };
-  const tabs = [['saved', 'Saved cars', saved.list.length], ['searches', 'Saved searches', 0], ['requests', 'My requests', 0], ...(swap ? [['offers', 'Swap offers', waiting], ['cars', 'My swap cars', 0]] : []), ['security', 'Login & security', 0]];
+  const tabs = [['overview', 'Overview', 0], ['saved', 'Saved cars', saved.list.length], ['searches', 'Saved searches', 0], ['requests', 'My requests', 0], ...(swap ? [['offers', 'Swap offers', waiting], ['cars', 'My swap cars', 0]] : []), ['security', 'Login & security', 0]];
   const pick = (k) => { setView(k); go('/account?tab=' + k, { replace: true, keepScroll: true }); };
   return (
     <div className="wrap sec-sm">
@@ -292,6 +343,7 @@ export function Account() {
         </aside>
         <main style={{ minWidth: 0, display: 'grid', gap: 18 }}>
           {(view === 'saved' || (!swap && ['offers', 'cars'].includes(view))) && <SavedCars user={user} />}
+          {view === 'overview' && <Overview user={user} pick={pick} />}
           {view === 'searches' && <SavedSearches user={user} />}
           {view === 'requests' && <MyRequests user={user} cfg={cfg} />}
           {swap && ['offers', 'cars'].includes(view) && mine.loading && !mine.data ? <Loading /> : null}

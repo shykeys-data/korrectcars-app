@@ -372,6 +372,11 @@ r.get('/stats', requireDealer, async (req, res) => {
   const taps = await one(`SELECT COALESCE(SUM(w.taps), 0) AS n FROM wa_taps_daily w JOIN cars c ON c.id = w.car_id WHERE c.dealer_id = ?${sc.sql} AND w.day >= ?`, [req.dealer.id, ...sc.p, days[0]]);
   res.json({ daily, today: sum(1), week: sum(7), month: sum(30), total, enquiries: Number(enq.n) || 0, waMonth: Number(taps.n) || 0 });
 });
+// The seller dashboard (lib/dashboards.js): trends against the previous period, what buyers asked for, a health check per car and a to-do list
+r.get('/dashboard', requireDealer, async (req, res) => {
+  const days = [7, 30, 90].includes(Number(req.query.days)) ? Number(req.query.days) : 30;
+  res.json(await require('../lib/dashboards').seller(req.dealer.id, scope(req), days));
+});
 // The monthly report email (lib/dealer-report.js): the owner or a manager switches it on or off for the business
 r.post('/report', requireDealer, onlyRoles('owner', 'manager'), async (req, res) => {
   await q('UPDATE dealers SET report_emails = ? WHERE id = ?', [req.body && req.body.on ? 1 : 0, req.dealer.id]);

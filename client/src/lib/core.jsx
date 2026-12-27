@@ -99,6 +99,12 @@ export function Router({ children }) {
     setTimeout(() => { if (window.gtag) window.gtag('event', 'page_view', { page_location: window.location.href, page_title: document.title }); }, 300);
     if (u.hash) setTimeout(() => { const el = document.getElementById(u.hash.slice(1)); if (el) el.scrollIntoView({ behavior: 'smooth' }); }, 60);
   }, []);
+  // Page views for the staff dashboard (server/lib/pageviews.js): where the visit started on the first page, then 'internal'
+  useEffect(() => {
+    let ref = 'internal';
+    try { if (!sessionStorage.getItem('kc-pv')) { ref = document.referrer || ''; sessionStorage.setItem('kc-pv', '1'); } } catch (_e) { /* private mode */ }
+    fetch('/api/pv', { method: 'POST', headers: { 'Content-Type': 'application/json', 'X-Requested-With': 'korrect' }, body: JSON.stringify({ path: loc.path, ref }), keepalive: true, credentials: 'same-origin' }).catch(() => {});
+  }, [loc.path]);
   useLayoutEffect(() => {
     if (!toTop.current) return;
     toTop.current = false;

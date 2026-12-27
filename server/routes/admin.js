@@ -43,6 +43,13 @@ r.post('/seller-reports', salesTeam, async (req, res) => {
 r.use('/dealers', require('./admin-dealers')); // every staff role may review dealers (owner decision, Nov 2026)
 r.use('/listings', require('./admin-listings')); // cars to check (private sellers) and reported listings
 
+// The full overview (lib/dashboards.js): trends, leads, stock health, traffic and the staff to-do list. Lead figures are for sales and admins.
+r.get('/dashboard', async (req, res) => {
+  const days = [7, 30, 90].includes(Number(req.query.days)) ? Number(req.query.days) : 30;
+  const d = await require('../lib/dashboards').staff(days);
+  if (!['admin', 'sales', 'moderator'].includes(req.user.role)) { d.leads = null; d.todo = d.todo.filter((t) => !['leads', 'leadsNew', 'pss', 'boosts', 'swap'].includes(t.key)); }
+  res.json(d);
+});
 r.get('/stats', async (req, res) => {
   const c = async (sql, p) => Number((await one(sql, p)).n) || 0;
   res.json({

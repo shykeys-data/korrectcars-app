@@ -4,6 +4,7 @@
 import React, { useState, useEffect, useRef } from 'react';
 import { Link, useRouter, useApi, useApp, useTitle, priceText, date, api, naira, firstPhoto, rs, shrinkPhoto, waLink, forgetBoot, ContactUs } from '../lib/core.jsx';
 import { Loading, SellerBadge } from '../components/Bits.jsx';
+import { Kpi, DayBars, BarList, Todo, Period, fmt, shortNaira } from '../components/Dash.jsx';
 import { check as checkVin } from '../../../server/lib/vehicle-id.js';
 import { STATES, lgasOf } from '../../../server/lib/ng-lgas.js';
 import { JOIN } from '../../../server/lib/pagecopy.js';
@@ -362,7 +363,6 @@ function LogoPanel({ d, onChange }) {
 // ---------- /dealer ----------
 // Views of all the dealer's cars: today, this week, 30 days, all time, and a bar per day for the last 30 days.
 // Counted once per visitor per car per day; bots, staff and the dealer's own team are not counted.
-const dayName = (d) => new Date(d + 'T12:00:00Z').toLocaleDateString('en-NG', { weekday: 'short', day: 'numeric', month: 'short' });
 // Share kit: the seller's page link for WhatsApp status and Instagram bio, and a badge for their own website.
 // Every buyer who comes through it sees only this seller's cars; every website badge is a link back to Korrect Cars.
 function SharePanel({ d, onChange }) {
@@ -402,31 +402,59 @@ function SharePanel({ d, onChange }) {
   );
 }
 
-function ViewsPanel({ s }) {
-  const [hover, setHover] = useState(null);
-  if (!s) return null;
-  const max = Math.max(1, ...s.daily.map((d) => d.views));
-  const shown = hover != null ? s.daily[hover] : s.daily[s.daily.length - 1];
+// The seller dashboard (Dec 2026, server/lib/dashboards.js seller()): to-do list, figures against the previous period,
+// day-by-day charts for views, WhatsApp taps and buyer requests, what buyers asked for, and a health check per car.
+const REQ_KIND = { viewing: 'Viewing requests', offer: 'Price offers', bnpl: 'Pay Small Small', contact: 'Messages' };
+const jump = (id) => { const el = document.getElementById(id); if (el) el.scrollIntoView({ behavior: 'smooth', block: 'start' }); };
+function SellerDash({ all }) {
+  const [days, setDays] = useState(30);
+  const { data: d } = useApi(`/dealer/dashboard?days=${days}`, [days]);
+  if (!d) return <div className="box"><Loading /></div>;
+  const band = (n) => (n >= 80 ? 'good' : n >= 55 ? 'mid' : 'low');
   return (
-    <div className="box">
-      <h2 style={{ marginBottom: 4 }}>Views of your cars</h2>
-      <p className="small muted" style={{ marginTop: 0 }}>How many times buyers opened your cars' pages. Each buyer counts once per car per day; search engines, our staff and your own team are not counted.</p>
-      <div className="kpis" style={{ marginBottom: 12 }}>
-        {[['Today', s.today], ['This week (7 days)', s.week], ['This month (30 days)', s.month], ['All time', s.total], ['WhatsApp taps (30 days)', s.waMonth || 0], ['Buyer requests', s.enquiries]].map(([l, v]) => (
-          <div key={l} className="kpi"><div className="small muted">{l}</div><div className="v">{Number(v).toLocaleString('en-NG')}</div></div>))}
+    <>
+      <div className="box">
+        <div className="dash-head"><div><h2>Your dashboard</h2><div className="small muted">Last {days} days, compared with the {days} days before. Buyers count once per car per day; search engines, our staff and your team are not counted.</div></div><Period days={days} onChange={setDays} /></div>
+        <h3 style={{ marginBottom: 8 }}>To do</h3>
+        <Todo items={d.todo.map((t) => ({ ...t, onClick: t.anchor ? () => jump(t.anchor) : undefined }))} empty="Nothing waiting. Your listings look good." />
+        <div className="kpis kpis-sm" style={{ marginTop: 16 }}>
+          <Kpi label="Views of your cars" k={d.kpis.views} days={days} />
+          <Kpi label="WhatsApp taps" k={d.kpis.taps} days={days} />
+          <Kpi label="Buyer requests" k={d.kpis.requests} days={days} onClick={() => jump('requests')} />
+          <Kpi label="Buyers who got in touch" value={d.kpis.requestsPer100Views != null ? d.kpis.requestsPer100Views : '–'} sub="per 100 views (taps and requests)" />
+          <Kpi label="Cars for sale" value={fmt(d.stock.live)} sub={`${d.stock.sold} sold · worth ${shortNaira(d.stock.value)}`} />
+          <Kpi label="Typical days listed" value={fmt(d.stock.medianDays)} />
+          {all && <Kpi label="All-time views" value={fmt(all.total)} sub={`${fmt(all.today)} today`} />}
+        </div>
       </div>
-      <div className="small" aria-live="polite" style={{ minHeight: 22 }}><b>{dayName(shown.day)}</b>: {shown.views} view{shown.views === 1 ? '' : 's'}</div>
-      <div className="vbars" role="img" aria-label={`Views per day for the last 30 days. Highest: ${max}.`} onMouseLeave={() => setHover(null)}>
-        {s.daily.map((d, i) => (
-          <button type="button" key={d.day} className={'vbar' + (hover === i ? ' on' : '')} onMouseEnter={() => setHover(i)} onFocus={() => setHover(i)} onClick={() => setHover(i)} aria-label={`${dayName(d.day)}: ${d.views} views`}>
-            <span style={{ height: d.views ? `${Math.max(4, (d.views / max) * 100)}%` : 0 }} />
-          </button>))}
+      <div className="box">
+        <h3 style={{ marginTop: 0 }}>Day by day</h3>
+        <div className="grid3">
+          <DayBars title="Views" days={d.series.days} values={d.series.views} unit="views" />
+          <DayBars title="WhatsApp taps" days={d.series.days} values={d.series.taps} unit="taps" />
+          <DayBars title="Buyer requests" days={d.series.days} values={d.series.requests} unit="requests" />
+        </div>
       </div>
-      <div className="vbars-axis small muted"><span>{dayName(s.daily[0].day)}</span><span>Today</span></div>
-      <details style={{ marginTop: 8 }}><summary className="small">Show as a table</summary>
-        <table className="tbl" style={{ marginTop: 8 }}><thead><tr><th>Day</th><th className="num">Views</th></tr></thead>
-          <tbody>{s.daily.slice().reverse().map((d) => <tr key={d.day}><td>{dayName(d.day)}</td><td className="num">{d.views}</td></tr>)}</tbody></table></details>
-    </div>
+      <div className="grid2">
+        <div className="box"><h3 style={{ marginTop: 0 }}>What buyers asked for</h3>
+          <BarList rows={Object.entries(d.byType).sort((a, b) => b[1] - a[1]).map(([k, n]) => ({ name: REQ_KIND[k] || k, n }))} empty="No buyer requests in this period yet." /></div>
+        <div className="box"><h3 style={{ marginTop: 0 }}>Your most viewed cars</h3>
+          <BarList rows={d.best.map((c) => ({ name: c.title, n: c.views, hint: `${c.taps} taps · ${c.requests} requests` }))} empty="No views yet in this period." /></div>
+      </div>
+      <div className="box" id="health">
+        <h3 style={{ marginTop: 0 }}>Listing health</h3>
+        <p className="small muted">A score out of 100 for each car for sale, with what would help it sell faster: photos, mileage, VIN, description, price against our <Link to="/car-prices">price guides</Link>, and how long it has been listed.</p>
+        {!d.health.length ? <p className="muted">No cars for sale yet.</p> : <ul className="health">{d.health.map((c) => (
+          <li key={c.id}>
+            <div className="row" style={{ border: 0, padding: 0, gap: 10 }}>
+              <div style={{ minWidth: 0 }}><span className={'score ' + band(c.score)}>{c.score}</span> <Link to={'/cars/' + c.slug} target="_blank"><b>{c.title}</b></Link>
+                <div className="small muted">{naira(c.price)} · listed {c.days} day{c.days === 1 ? '' : 's'} · {fmt(c.views)} views · {c.taps} taps · {c.requests} requests</div></div>
+              <Link to={'/dealer/cars/' + c.id} className="btn btn-line btn-sm">Edit</Link>
+            </div>
+            {c.tips.length ? <ul className="small" style={{ margin: '8px 0 0', paddingLeft: 20 }}>{c.tips.map((t) => <li key={t}>{t}</li>)}</ul> : <div className="small" style={{ color: 'var(--ok)', marginTop: 6, fontWeight: 600 }}>Complete and well priced.</div>}
+          </li>))}</ul>}
+      </div>
+    </>
   );
 }
 
@@ -463,11 +491,11 @@ export function DealerHome() {
         <div className="box kpi"><div className="small muted">Cars for sale</div><div className="v">{d.liveCars}{d.liveLimit ? <span className="small muted"> / {d.liveLimit}</span> : null}</div>{d.liveLimit ? <div className="small muted">{!personal ? 'limit for your first 3 months' : d.status === 'approved' ? 'limit for Verified Sellers' : 'limit until your ID is checked'}</div> : null}</div>
         <div className="box kpi"><div className="small muted">All your cars</div><div className="v">{list.length}</div></div>
       </div>
+      <SellerDash all={stats.data} />
       <SharePanel d={d} onChange={me.reload} />
       {!personal && ['owner', 'manager'].includes(d.role) && <LogoPanel d={d} onChange={me.reload} />}
       <BoostPanel onChange={cars.reload} />
       <BuyerRequests />
-      <ViewsPanel s={stats.data} />
       <div className="box">
         <h2>Your cars</h2>
         {cars.loading && !cars.data ? <Loading /> : !list.length ? <p className="muted">No cars yet. {canList && <Link to="/dealer/cars/new">Add your first car</Link>}</p> : (
@@ -513,7 +541,7 @@ function BoostPanel({ onChange }) {
   };
   const a = data.active;
   return (
-    <div className="box">
+    <div className="box" id="boosts">
       <div className="sec-head" style={{ marginBottom: 6 }}><h2 style={{ margin: 0 }}>Boost your cars</h2>
         {data.canBuy && <button className="btn btn-dark btn-sm" onClick={() => setOpen(!open)} aria-expanded={open}>{open ? 'Hide plans' : a ? 'Change or extend' : 'See plans'}</button>}</div>
       {err && <div className="err" role="alert">{err}</div>}
@@ -546,7 +574,7 @@ function BuyerRequests() {
   const list = data.leads.filter((l) => (show === 'open' ? l.seller_status === 'new' : true));
   const mark = async (l, status) => { try { await api(`/dealer/leads/${l.id}`, { method: 'POST', body: { status } }); reload(); } catch (e) { window.alert(e.message); } };
   return (
-    <div className="box">
+    <div className="box" id="requests">
       <div className="sec-head" style={{ marginBottom: 8 }}><h2 style={{ margin: 0 }}>Buyer requests {data.open ? <span className="tag tag-warn">{data.open} new</span> : null}</h2>
         <select className="input" style={{ maxWidth: 170 }} aria-label="Show" value={show} onChange={(e) => setShow(e.target.value)}><option value="open">Not replied yet</option><option value="all">All requests</option></select></div>
       <p className="small muted" style={{ marginTop: 0 }}>Viewings, offers and questions buyers sent about your cars. We email you each one; reply quickly, buyers move on. Pay Small Small requests go to Korrect Cars, who work with the credit partners.</p>

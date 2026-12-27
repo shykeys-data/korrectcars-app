@@ -634,3 +634,27 @@ body:has(.cookie-bar) .ss-prompt{bottom:auto;top:84px}
 /* Thumb-sized targets on the alert and install cards (44px minimum) */
 .ss-prompt .btn-sm{min-height:44px}
 .ss-prompt .ss-x{top:2px;right:2px;min-width:44px;min-height:44px;display:flex;align-items:center;justify-content:center;padding:0}
+/* Dashboards (Dec 2026): figures with change, day bars, ranked bars, to-do lists (components/Dash.jsx) */
+.kpi-btn{text-align:left;cursor:pointer;font:inherit;color:inherit}.kpi-btn:hover{border-color:var(--line2)}
+.kpi-ch{margin-top:4px;font-weight:600}.kpi-ch.up{color:var(--ok)}.kpi-ch.down{color:var(--bad)}
+.kpis-sm .kpi .v{font-size:30px}
+.dash-period{min-height:40px;border:1.5px solid var(--line2);border-radius:10px;padding:0 10px;font:600 14px var(--body);background:#fff}
+.dash-head{display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap}
+.dash-head h2,.dash-head h3{margin:0}
+.grid3{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:18px}
+@media(max-width:900px){.grid3{grid-template-columns:1fr}}
+.vbars-sm{height:96px}
+.barlist{list-style:none;margin:0;padding:0;display:grid;gap:10px}
+.bl-top{display:flex;justify-content:space-between;gap:10px;font-size:14px}.bl-name{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.bl-track{height:8px;background:var(--grey);border-radius:4px;margin-top:4px;overflow:hidden}.bl-track span{display:block;height:100%;background:var(--red);border-radius:4px}
+.todo{list-style:none;margin:0;padding:0;display:grid;gap:8px}
+.todo li{display:flex;align-items:center;gap:12px;padding:10px 12px;border:1px solid var(--line);border-radius:12px}
+.todo li.urgent{border-color:#f3c2c8;background:#fffafa}
+.todo-n{font-family:var(--disp);font-weight:800;font-size:24px;min-width:42px;text-align:center}
+.todo-t{flex:1;min-width:0;font-size:15px}
+.health{list-style:none;margin:0;padding:0;display:grid;gap:10px}
+.health>li{border:1px solid var(--line);border-radius:12px;padding:12px}
+.score{display:inline-block;min-width:44px;text-align:center;font-weight:800;border-radius:999px;padding:2px 8px;font-size:13px}
+.score.good{background:var(--ok-bg);color:#14532d}.score.mid{background:var(--warn-bg);color:var(--warn)}.score.low{background:var(--bad-bg);color:var(--bad)}
+.funnel{display:grid;gap:6px}
+.down-price{color:var(--ok);font-weight:700}.up-price{color:var(--bad);font-weight:700}

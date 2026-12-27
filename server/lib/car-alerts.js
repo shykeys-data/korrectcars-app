@@ -82,9 +82,20 @@ function email(kind, u, car, extra) {
   };
 }
 
+// The car's history for the dashboards (car_events, migration 019): price changes, sold, back on sale
+async function logEvents(before, after) {
+  if (!before || !after || !after.id) return;
+  const was = Number(before.price) || 0; const now = Number(after.price) || 0;
+  const add = (kind, o, n) => q('INSERT INTO car_events (car_id, kind, old_price, new_price) VALUES (?, ?, ?, ?)', [after.id, kind, o, n]).catch(() => {});
+  if (was > 0 && now > 0 && was !== now) await add('price', was, now);
+  if (before.status !== 'sold' && after.status === 'sold') await add('sold', now || null, null);
+  if (before.status === 'sold' && forSale(after.status)) await add('relisted', null, now || null);
+}
+
 // Returns a promise (tests wait on it); routes call it without waiting.
 async function onCarChange(before, after, actorId) {
   try {
+    await logEvents(before, after);
     const kinds = changes(before, after);
     if (!kinds.length) return { sent: 0 };
     const people = await recipients(after.id, actorId);

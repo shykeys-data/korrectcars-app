@@ -320,6 +320,11 @@ r.post('/searches', limiter(10, 60), async (req, res) => {
   const b = req.body || {};
   res.json({ ok: true, result: await require('../lib/insights').recordSearch(req, b.filters, b.results) });
 });
+// Public page views for the staff dashboard (lib/pageviews.js); ref = where the visitor came from, or 'internal'
+r.post('/pv', limiter(10, 300), async (req, res) => {
+  const b = req.body || {};
+  res.json({ ok: true, result: await require('../lib/pageviews').record(req, b.path, b.ref) });
+});
 r.post('/cars/:id/view', limiter(10, 120), async (req, res) => {
   if (!/^\d{1,10}$/.test(String(req.params.id))) return res.status(400).json({ error: 'Bad car' });
   res.json({ ok: true, result: await require('../lib/views').count(req, Number(req.params.id)) });

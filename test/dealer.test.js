@@ -1011,3 +1011,54 @@ test('category and budget pages: indexed only from 10 cars in stock', async () =
     assert.strictEqual(map.includes(`/cars/${c.slug}<`), n >= 10, `/cars/${c.slug} with ${n} cars in the sitemap: ${n >= 10}`);
   }
 });
+
+// ---------- Dashboards (Dec 2026): staff overview, seller dashboard, buyer overview, page views, car history ----------
+test('dashboards: staff overview, seller dashboard and buyer overview have their figures; page views and car history are recorded', async () => {
+  const sc = staffCookie || await staff();
+  // Page views: public pages only, once per visitor a day, sources grouped, private pages and bots skipped
+  const pv = (body, ip, ua) => fetch(`${B}/api/pv`, { method: 'POST', headers: { 'x-requested-with': 'korrect', 'content-type': 'application/json', 'x-forwarded-for': ip, ...(ua ? { 'user-agent': ua } : {}) }, body: JSON.stringify(body) }).then((r) => r.json());
+  assert.strictEqual((await pv({ path: '/car-prices/2014-toyota-camry', ref: 'https://www.google.com/' }, '10.88.0.1')).result, 'counted');
+  assert.strictEqual((await pv({ path: '/car-prices/2014-toyota-camry', ref: 'internal' }, '10.88.0.1')).result, 'repeat');
+  assert.strictEqual((await pv({ path: '/blog', ref: 'https://chatgpt.com/' }, '10.88.0.2')).result, 'counted');
+  assert.strictEqual((await pv({ path: '/account', ref: '' }, '10.88.0.3')).result, 'skipped', 'account pages are never counted');
+  assert.strictEqual((await pv({ path: '/blog', ref: '' }, '10.88.0.4', 'Googlebot/2.1')).result, 'bot');
+  // Car history: marking a car sold and back on sale is logged
+  const car = (await call('GET', '/api/dealer/cars', { cookie: ade.cookie })).json.cars.find((c) => c.status === 'available' && Number(c.price) > 0 && /\d/.test(String(c.mileage || '')));
+  assert.ok(car, 'Ade has a car for sale with its mileage (needed to put it back on sale)');
+  await call('POST', `/api/dealer/cars/${car.id}/status`, { cookie: ade.cookie, body: { status: 'sold' } });
+  assert.strictEqual((await call('POST', `/api/dealer/cars/${car.id}/status`, { cookie: ade.cookie, body: { status: 'available' } })).status, 200);
+  await wait(300); // the history is written alongside the saved-car alerts, in the background
+  const db = sqlite(); const ev = db.prepare('SELECT kind FROM car_events WHERE car_id = ? ORDER BY id').all(car.id).map((r) => r.kind); db.close();
+  assert.deepStrictEqual(ev.slice(-2), ['sold', 'relisted']);
+  // Staff overview
+  const d = await call('GET', '/api/admin/dashboard?days=30', { cookie: sc });
+  assert.strictEqual(d.status, 200);
+  const x = d.json;
+  assert.strictEqual(x.series.days.length, 30);
+  assert.strictEqual(x.series.views.length, 30);
+  for (const k of ['carViews', 'waTaps', 'leads', 'pss', 'sold', 'carsAdded', 'newUsers']) assert.ok(x.kpis[k] && typeof x.kpis[k].now === 'number', `kpi ${k}`);
+  assert.ok(x.kpis.sold.now >= 1, 'the car marked sold counts');
+  assert.ok(x.stock.live >= 1 && Array.isArray(x.stock.bySeller) && x.stock.byBand.length === 6);
+  assert.ok(Array.isArray(x.todo));
+  assert.ok(x.traffic.total >= 2 && x.traffic.sources.search >= 1 && x.traffic.sources.ai >= 1, 'page views by source');
+  assert.ok(x.traffic.topPages.some((p) => p.path === '/car-prices/2014-toyota-camry'));
+  assert.strictEqual((await call('GET', '/api/admin/dashboard', { cookie: ade.cookie })).status, 403, 'sellers cannot open the staff overview');
+  // Seller dashboard: own cars only
+  const s = (await call('GET', '/api/dealer/dashboard?days=7', { cookie: ade.cookie })).json;
+  assert.strictEqual(s.series.days.length, 7);
+  assert.ok(s.stock.live >= 1 && s.health.length === s.stock.live);
+  for (const h of s.health) assert.ok(h.score >= 0 && h.score <= 100 && Array.isArray(h.tips));
+  assert.strictEqual((await call('GET', '/api/dealer/dashboard', { cookie: (await signUp('nodash@example.com', { business: 'No Dash Autos', cac: '5550002', phone: '08055550002' })).cookie })).json.stock.live, 0, 'each seller sees only their own');
+  // Buyer overview: price change since saving
+  await call('POST', '/api/auth/register', { body: { name: 'Bola Buyer', email: 'bola@example.com', phone: '08033334444', password: 'testpass123' } });
+  const dbv = sqlite(); dbv.prepare('UPDATE users SET email_verified = 1 WHERE email = ?').run('bola@example.com'); dbv.close();
+  const bc = (await call('POST', '/api/auth/login', { body: { email: 'bola@example.com', password: 'testpass123' } })).cookie;
+  await call('POST', `/api/me/saved/${car.id}`, { cookie: bc });
+  const db2 = sqlite(); db2.prepare('UPDATE saved_cars SET saved_price = saved_price + 500000 WHERE car_id = ?').run(car.id); db2.close();
+  const or = await call('GET', '/api/me/overview', { cookie: bc }); assert.strictEqual(or.status, 200, JSON.stringify(or.json)); const o = or.json;
+  assert.strictEqual(o.saved.count, 1);
+  assert.strictEqual(o.saved.cars[0].change, -500000, 'down ₦500,000 since saved');
+  assert.strictEqual(o.saved.drops, 1);
+  assert.ok(Array.isArray(o.searches) && Array.isArray(o.similar));
+  assert.ok([401, 403].includes((await call('GET', '/api/me/overview')).status), 'signed-out visitors get nothing');
+});

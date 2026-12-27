@@ -19,10 +19,12 @@ async function savedIds(userId) {
 }
 async function addSaved(userId, carIds) {
   const have = new Set(await savedIds(userId));
-  const real = carIds.length ? (await q(`SELECT id FROM cars WHERE status <> 'hidden' AND id IN (${carIds.map(() => '?').join(',')})`, carIds)).map((x) => Number(x.id)) : [];
-  for (const id of real) {
+  const real = carIds.length ? await q(`SELECT id, price FROM cars WHERE status <> 'hidden' AND id IN (${carIds.map(() => '?').join(',')})`, carIds) : [];
+  for (const c of real) {
+    const id = Number(c.id);
     if (have.size >= MAX_SAVED) break;
-    if (!have.has(id)) { await q('INSERT INTO saved_cars (user_id, car_id) VALUES (?, ?)', [userId, id]); have.add(id); }
+    // saved_price: the price today, so My account can show how much it has dropped since (migration 019)
+    if (!have.has(id)) { await q('INSERT INTO saved_cars (user_id, car_id, saved_price) VALUES (?, ?, ?)', [userId, id, Number(c.price) || null]); have.add(id); }
   }
 }
 
@@ -58,6 +60,9 @@ r.delete('/saved/:carId', async (req, res) => {
   await q('DELETE FROM saved_cars WHERE user_id = ? AND car_id = ?', [req.user.id, Number(req.params.carId) || 0]);
   res.json({ ids: await savedIds(req.user.id) });
 });
+
+// ---------- Overview (lib/dashboards.js): saved cars and their price changes, requests, searches with new cars, cars like the ones saved ----------
+r.get('/overview', async (req, res) => res.json(await require('../lib/dashboards').buyer(req.user)));
 
 // ---------- Saved searches ----------
 async function listSearches(userId) {
