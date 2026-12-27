@@ -225,6 +225,7 @@ app.use((err, req, res, _next) => {
   const ref = status >= 500 && !err.expose ? 'KC-' + require('crypto').randomBytes(3).toString('hex').toUpperCase() : null;
   const msg = upload || (status < 500 || err.expose ? err.message : `Something went wrong (ref ${ref}). Please try again, or send this code to the Korrect Cars team.`);
   if (ref) console.error(new Date().toISOString(), `[${ref}]`, req.method, req.originalUrl, req.user ? `user ${req.user.id}` : 'signed out', err);
+  if (ref) require('./lib/alerts').serverError(ref, req, err); // email the team (lib/alerts.js), at most every 15 minutes
   else if (upload) console.warn(new Date().toISOString(), '[upload]', req.method, req.originalUrl, err.code || err.message);
   if (req.originalUrl.startsWith('/api/')) {
     if (ref) return res.status(status).json({ error: msg, ref });
