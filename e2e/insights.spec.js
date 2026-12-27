@@ -3,7 +3,14 @@ const { test, expect } = require('@playwright/test');
 const os = require('os');
 const path = require('path');
 
-const count = (sql) => { const db = new (require('node:sqlite').DatabaseSync)(path.join(os.tmpdir(), 'kc-e2e', 'db.sqlite')); const n = db.prepare(sql).get().n; db.close(); return n; };
+// The app writes page views at the same moment (lib/pageviews.js): wait for its lock, and read again if still busy
+const count = (sql) => {
+  for (let i = 0; i < 5; i++) {
+    const db = new (require('node:sqlite').DatabaseSync)(path.join(os.tmpdir(), 'kc-e2e', 'db.sqlite'));
+    try { db.exec('PRAGMA busy_timeout = 3000'); return db.prepare(sql).get().n; } catch (e) { if (!/locked|busy/i.test(String(e.message)) || i === 4) throw e; } finally { db.close(); }
+  }
+  return 0;
+};
 
 test('a WhatsApp tap on a car page and a search on the car list are counted', async ({ page, context }, info) => {
   test.skip(info.project.name !== 'desktop', 'one run is enough (counts are per visitor per day)');
