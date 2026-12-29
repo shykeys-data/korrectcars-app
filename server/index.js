@@ -158,7 +158,7 @@ app.get('/sitemap.xml', async (_req, res, next) => {
     const hubsLib = require('./lib/hubs'); const groups = {};
     for (const c of stock.filter((x) => x.status === 'available')) for (const h of ['/cars/' + slugify(c.make), `/cars/${slugify(c.make)}/${slugify(c.model)}`]) (groups[h] = groups[h] || []).push(c);
     const cityPages = Object.entries(groups).flatMap(([h, cs]) => { const sm = hubsLib.summary(cs); return hubsLib.showCities(sm) ? sm.cities.filter((x) => x.count < sm.count && x.count >= hubsLib.MIN_INDEX).map((x) => `${h}/${x.slug}`) : []; });
-    // Brand and model pages only with enough cars for sale (hubs.MIN_INDEX); thinner ones are noindex
+    // Brand and model pages with at least hubs.MIN_INDEX cars for sale (pages under hubs.MIN_ADS are listed but carry no ads)
     const makePages = Object.entries(groups).filter(([, cs]) => cs.length >= hubsLib.MIN_INDEX).map(([h]) => h);
     // Price guides (Dec 2026): the index and one page per published model + year
     const guides = await require('./routes/public').priceGuides();
@@ -179,7 +179,8 @@ app.get('/sitemap.xml', async (_req, res, next) => {
 // ---------- Old WordPress URLs -> new pages (keeps Google rankings) ----------
 const LEGACY = {
   '/about-us/': '/about-us', '/contact-us/': '/contact', '/services/': '/', '/add-car-2/': '/cars', '/cars/': '/cars',
-  '/privacy-policy/': '/privacy-policy', '/terms-and-conditions/': '/terms-and-conditions', '/blog/': '/blog', '/faqs/': '/faqs'
+  '/privacy-policy/': '/privacy-policy', '/terms-and-conditions/': '/terms-and-conditions', '/blog/': '/blog', '/faqs/': '/faqs',
+  '/privacy-policy-2/': '/privacy-policy', '/privacy-policy-2': '/privacy-policy'
 };
 if (config.adminPath) LEGACY[config.adminPath + '/'] = config.adminPath;
 app.use(async (req, res, next) => {
@@ -191,9 +192,12 @@ app.use(async (req, res, next) => {
   // Old WordPress archive pages (/category/maintenance/, /tag/…, /author/…, /page/2/) now live on the guides page
   if (/^\/(category|tag|author)\/[^/]+(\/page\/\d+)?\/?$/.test(p) || /^\/(blog\/)?page\/\d+\/?$/.test(p)) return res.redirect(301, '/blog');
   if (/^\/(feed|comments\/feed)\/?$/.test(p) || p.startsWith('/wp-content/') || p.startsWith('/wp-includes/') || p.startsWith('/wp-admin') || p === '/wp-login.php' || p === '/xmlrpc.php') return res.status(410).type('text/plain').send('Gone');
+  // Addresses from the first rebuild: /pages/faqs -> /faqs (articles under /posts/ are handled with the blog below)
+  const pg = p.match(/^\/pages\/(about-us|contact|faqs|privacy-policy|terms-and-conditions)\/?$/);
+  if (pg) return res.redirect(301, `/${pg[1]}`);
   const m = p.match(/^\/cars\/([a-z0-9-]+)\/$/);
   if (m) return res.redirect(301, `/cars/${m[1]}`);
-  const m2 = p.match(/^\/(?:blog\/|\d{4}\/\d{2}\/(?:\d{2}\/)?)?([a-z0-9-]+)\/?$/);
+  const m2 = p.match(/^\/(?:blog\/|posts\/|\d{4}\/\d{2}\/(?:\d{2}\/)?)?([a-z0-9-]+)\/?$/);
   if (m2 && !p.startsWith('/blog/') && p !== '/') {
     try { if (await db.one("SELECT id FROM posts WHERE slug = ? AND status = 'published'", [m2[1]])) return res.redirect(301, `/blog/${m2[1]}`); } catch (_e) { /* fall through */ }
   }
