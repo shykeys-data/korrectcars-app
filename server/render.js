@@ -216,8 +216,9 @@ async function renderPage(req, nonce) {
   let meta = { ...DEFAULT, url: config.siteUrl + (p === '/' ? '/' : p) };
   const isAdmin = !!config.adminPath && p === config.adminPath;
   let body = ''; let status = 200; let noindex = NOINDEX.test(p) || isAdmin;
-  // Thin pages (a hub with under 3 cars for sale, a sold car) stay out of search results and get no ads, but Google still follows their links
-  let thin = false; let known = isAdmin;
+  // Thin pages (a sold car, a hub under hubs.MIN_INDEX) stay out of search results and get no ads, but Google still follows their links.
+  // noAds: a hub with fewer than hubs.MIN_ADS cars is offered to Google but carries no ads (AdSense thin content).
+  let thin = false; let noAds = false; let known = isAdmin;
   const ld = [];
   let preload = '';
   const boot = { '/config': isAdmin ? { ...pub.publicConfig(), adminPath: config.adminPath } : pub.publicConfig(), '/auth/me': { user: req.user ? await pub.withDealer(pub.publicUser(req.user, req.mfa)) : null } };
@@ -322,6 +323,16 @@ async function renderPage(req, nonce) {
   }
 
   const rc = await resolveCars(p);
+  // A model with no cars on the site (only a price guide, e.g. /cars/toyota/corolla) sends buyers to the brand page,
+  // or to all car prices when the brand has no cars either, instead of a "page not found"
+  const mg = rc && rc.kind === 'missing' && p.match(/^\/cars\/([a-z0-9-]+)\/([a-z0-9-]+)$/);
+  if (mg) {
+    const g = (await pub.priceGuides()).find((x) => slugify(x.make) === mg[1] && slugify(x.model) === mg[2]);
+    if (g) {
+      const fac = await pub.facets();
+      return { status: 301, redirect: Object.keys(fac.makes).some((k) => slugify(k) === mg[1]) ? `/cars/${mg[1]}` : '/car-prices' };
+    }
+  }
   if (rc && rc.kind === 'missing') { status = 404; noindex = true; meta.title = 'Page not found | Korrect Cars'; known = true; }
   if (rc && (rc.kind === 'make' || rc.kind === 'model')) {
     known = true;
@@ -335,6 +346,7 @@ async function renderPage(req, nonce) {
     const sum = rc.state ? hubs.summary(cars, { minPrice: require('./lib/settings').current().bnpl.minPrice || 0, plan: (x) => pub.bnplPlan(x, 0, 24) }) : hubSum;
     if (rc.state && sum.count === hubSum.count) meta.url = config.siteUrl + hubPath;
     if (sum.count < hubs.MIN_INDEX) thin = true;
+    if (sum.count < hubs.MIN_ADS) noAds = true;
     const place = rc.state ? hubs.placeName(rc.state) : 'Nigeria';
     const q = `How much is a ${subject} in ${place}?`;
     const a = priceAnswer(subject, cars);
@@ -548,8 +560,8 @@ async function renderPage(req, nonce) {
     // Analytics and ads load after the page has shown (first scroll, tap or key, or 3.5 s after load), so their
     // ~400 KB of scripts never slow the first view. Page views are queued in dataLayer until gtag arrives.
     // Cookie choice (Google Consent Mode): "Decline" on the cookie bar turns off analytics cookies and personalised ads
-    (config.gaId && !staff) || (config.adsenseClient && !noindex && !thin) ? `<script nonce="${nonce}">window.dataLayer=window.dataLayer||[];function gtag(){dataLayer.push(arguments);}var kcC=null;try{kcC=localStorage.getItem('kc_consent');}catch(e){}var kcD=kcC==='no'?'denied':'granted';gtag('consent','default',{ad_storage:kcD,ad_user_data:kcD,ad_personalization:kcD,analytics_storage:kcD});${kcNpa}${config.gaId && !staff ? `gtag('js',new Date());gtag('config','${esc(config.gaId)}');` : ''}</script>` : '',
-    (config.gaId && !staff) || (config.adsenseClient && !noindex && !thin) ? `<script nonce="${nonce}">(function(){var done=false,urls=${json([config.gaId && !staff ? 'https://www.googletagmanager.com/gtag/js?id=' + config.gaId : null, config.adsenseClient && !noindex && !thin ? 'https://pagead2.googlesyndication.com/pagead/js/adsbygoogle.js?client=' + config.adsenseClient : null].filter(Boolean))};
+    (config.gaId && !staff) || (config.adsenseClient && !noindex && !thin && !noAds) ? `<script nonce="${nonce}">window.dataLayer=window.dataLayer||[];function gtag(){dataLayer.push(arguments);}var kcC=null;try{kcC=localStorage.getItem('kc_consent');}catch(e){}var kcD=kcC==='no'?'denied':'granted';gtag('consent','default',{ad_storage:kcD,ad_user_data:kcD,ad_personalization:kcD,analytics_storage:kcD});${kcNpa}${config.gaId && !staff ? `gtag('js',new Date());gtag('config','${esc(config.gaId)}');` : ''}</script>` : '',
+    (config.gaId && !staff) || (config.adsenseClient && !noindex && !thin && !noAds) ? `<script nonce="${nonce}">(function(){var done=false,urls=${json([config.gaId && !staff ? 'https://www.googletagmanager.com/gtag/js?id=' + config.gaId : null, config.adsenseClient && !noindex && !thin && !noAds ? 'https://pagead2.googlesyndication.com/pagead/js/adsbygoogle.js?client=' + config.adsenseClient : null].filter(Boolean))};
 function go(){if(done)return;done=true;urls.forEach(function(u){var s=document.createElement('script');s.async=true;s.src=u;if(/googlesyndication/.test(u))s.crossOrigin='anonymous';document.head.appendChild(s);});}
 ['scroll','pointerdown','keydown','touchstart'].forEach(function(e){addEventListener(e,go,{once:true,passive:true});});
 addEventListener('load',function(){setTimeout(go,3500);});})();</script>` : '',

@@ -943,9 +943,10 @@ test('brand pages show live figures; city links appear only when stock is in 2+ 
   html = await ab.text();
   assert.match(html, /<h1>Toyota for sale in Abuja<\/h1>/);
   assert.match(html, /<title>Toyota for Sale in Abuja/);
-  // One car is too thin for Google (hubs.MIN_INDEX): visitors see the page, search engines are told not to index it
-  assert.match(html, /<meta name="robots" content="noindex, follow">/);
-  assert.doesNotMatch(html, /pagead2\.googlesyndication/, 'no ads on thin pages');
+  // One car (under hubs.MIN_ADS): the page is offered to Google but carries no ads
+  assert.doesNotMatch(html, /<meta name="robots"/);
+  assert.match(html, /<link rel="canonical" href="[^"]*\/cars\/toyota\/abuja-fct">/);
+  assert.doesNotMatch(html, /pagead2\.googlesyndication/, 'no ads on pages with under 3 cars');
   // A model's city page; a state with no Toyota redirects to the brand; a made-up place is not found
   const model = toy[0].model.toLowerCase().replace(/[^a-z0-9]+/g, '-');
   assert.strictEqual((await fetch(`${B}/cars/toyota/${model}/abuja-fct`)).status, 200);
@@ -954,8 +955,8 @@ test('brand pages show live figures; city links appear only when stock is in 2+ 
   assert.strictEqual(new URL(empty.headers.get('location'), B).pathname, '/cars/toyota');
   assert.strictEqual((await fetch(B + '/cars/toyota/atlantis')).status, 404);
   const map = await (await fetch(B + '/sitemap.xml')).text();
-  assert.doesNotMatch(map, /\/cars\/toyota\/abuja-fct</, 'a city with under 3 cars stays out of the sitemap');
-  assert.strictEqual(/\/cars\/toyota\/lagos</.test(map), toy.length - 1 >= 3, 'Lagos is listed only with 3 or more cars');
+  assert.match(map, /\/cars\/toyota\/abuja-fct</, 'a city with 1 car for sale is in the sitemap');
+  assert.strictEqual(/\/cars\/toyota\/lagos</.test(map), toy.length - 1 >= 1, 'Lagos is listed with 1 or more cars');
   const d2 = sqlite(); d2.prepare("UPDATE cars SET state = NULL, lga = NULL WHERE make = 'Toyota'").run(); d2.prepare('UPDATE cars SET state = ?, lga = ? WHERE id = ?').run(was.state, was.lga, toy[0].id); d2.close(); await fresh();
 });
 
