@@ -34,7 +34,7 @@ async function llmsTxt() {
   const lines = [
     '# Korrect Cars',
     '',
-    `> Online car dealer for all of Nigeria, based in Lagos. Sells inspected, VIN-verified tokunbo (foreign-used) cars. Customers can buy outright or pay small small (instalments) through Korrect Cars' credit partners${st.swap ? ', or swap their car with a verified owner through Korrect Swap (owner-to-owner; Korrect Cars checks both owners and cars and acts as the trusted middleman)' : ''}. Delivers cars anywhere in Nigeria.`,
+    `> Online car dealer for all of Nigeria, based in Lagos. Sells its own inspected tokunbo (foreign-used) cars and lists cars from checked dealers and private sellers; each car page says who the seller is and whether Korrect Cars checked them. Customers can buy outright or pay small small (instalments) through Korrect Cars' credit partners${st.swap ? ', or swap their car with a verified owner through Korrect Swap (owner-to-owner; Korrect Cars checks both owners and cars and acts as the trusted middleman)' : ''}. Delivers cars anywhere in Nigeria.`,
     '',
     `- Website: ${u('/')}`,
     `- Phone: ${st.phones.join(', ')}`,
@@ -63,7 +63,7 @@ async function llmsTxt() {
       ...(sellers.length ? ['', '### Verified dealers and sellers (3 or more cars for sale)', ...sellers.map((x) => `- [${x.business_name}](${u('/dealers/' + x.slug)}): ${x.kind === 'personal' ? 'Verified Seller' : 'Verified Dealer'}${[x.lga, x.state].filter(Boolean).length ? ', ' + [x.lga, x.state].filter(Boolean).join(', ') : ''}; ${x.n} cars for sale`)] : []),
       ''] : []),
     '## How buying works',
-    st.marketplace ? '- Cars Korrect Cars sells itself are inspected and their VIN checked before they are listed. For cars from other sellers, the car page names the seller and whether we checked them.' : '- Every car is inspected and its VIN history checked before it is listed.',
+    st.marketplace ? '- Cars Korrect Cars sells itself are inspected and their VIN checked before they are listed. For cars from other sellers, the car page names the seller and whether we checked them.' : '- Cars Korrect Cars sells itself are inspected and their VIN checked before they are listed.',
     st.marketplace ? '- Book a viewing, inspect the car and its papers, then pay the seller shown on the car page (for cars Korrect Cars sells, only into the Korrect Cars company account).' : '- Book a viewing, inspect the car and its papers, then pay only into the Korrect Cars company account (never a personal account).',
     '- Buyers outside Lagos can have the car delivered anywhere in Nigeria.',
     `- Pay Small Small: the website gives an estimate (about ${st.bnpl.minDeposit}% deposit and a ${st.bnpl.markup}% charge on the balance, over ${st.bnpl.minMonths} months up to ${st.bnpl.maxMonths} months for brand-new cars, or up to ${st.bnpl.usedMaxMonths || st.bnpl.maxMonths} months for used cars, tokunbo and Nigerian used). The credit partners${st.bankPartner ? ` (${st.bankPartner})` : ''} (banks or finance companies) decide who qualifies and set the final terms; once approved, Korrect Cars sells the car.`,

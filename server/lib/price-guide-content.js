@@ -259,7 +259,7 @@ function sections(g, all = [], now = new Date()) {
   if (gen) out.push({ h2: `What to check before you buy a ${g.title}`, li: gen.check });
   if (model) out.push({ h2: `Running a ${g.make} ${g.model} in Nigeria`, p: [model.running, model.resale] });
   out.push({ h2: `How to buy a ${g.title} safely`, li: [
-    'Run a VIN check before you pay anything. It shows accident, flood and mileage records from abroad.',
+    'Run a VIN check before you pay anything. The free check confirms the factory details (make, model, year, engine); accident, flood and mileage records need a paid history report.',
     'See the car in daylight, start it from cold and drive it on a mix of roads.',
     'Take a mechanic you trust, or ask for the inspection report on the car\'s page.',
     'Pay only into the seller\'s business account shown on the car page, never a personal account you were given on the phone.'

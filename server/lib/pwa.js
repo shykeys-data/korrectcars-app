@@ -12,7 +12,7 @@ function manifest() {
     id: '/',
     name: isStaging() ? 'Korrect Cars (staging)' : 'Korrect Cars',
     short_name: 'Korrect Cars',
-    description: 'Inspected, VIN-verified tokunbo cars in Lagos. Buy outright or pay small small.',
+    description: 'Tokunbo and foreign-used cars for all of Nigeria. Buy outright or pay small small.',
     lang: 'en-NG',
     start_url: '/?source=app',
     scope: '/',

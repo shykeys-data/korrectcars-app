@@ -3,7 +3,17 @@ import React, { useState } from 'react';
 import { Link, useApi, useApp, useTitle, date, waLink, rs, srcset, ContactUs } from '../lib/core.jsx';
 import { Loading, ErrorBox, EnquiryForm, SellerBadge } from '../components/Bits.jsx';
 import { CopySections } from '../components/Copy.jsx';
-import { GUIDES, CONTACT, SELLERS, PRIVACY_MARKETPLACE, settingsFaq } from '../../../server/lib/pagecopy.js';
+import { GUIDES, CONTACT, SELLERS, PRIVACY_MARKETPLACE, settingsFaq, businessLines, siteParts } from '../../../server/lib/pagecopy.js';
+
+// Website names in text become links that open in a new tab
+const Linked = ({ text }) => <>{siteParts(text).map((x, i) => (x.url ? <a key={i} href={x.url} target="_blank" rel="noopener">{x.t}</a> : <React.Fragment key={i}>{x.t}</React.Fragment>))}</>;
+
+// Who runs Korrect Cars (About and Contact): only the details staff have filled in
+function BusinessDetails({ cfg }) {
+  const rows = cfg ? businessLines(cfg) : [];
+  if (!rows.length) return null;
+  return <div className="prose"><h2>Who runs Korrect Cars</h2><dl className="facts">{rows.map(([k, v]) => <React.Fragment key={k}><dt>{k}</dt><dd><Linked text={v} /></dd></React.Fragment>)}</dl></div>;
+}
 
 // Post HTML comes from our own admin/WordPress import; strip anything executable before showing it.
 export function clean(html) {
@@ -62,7 +72,7 @@ export function Post({ slug }) {
       <div className="prose" dangerouslySetInnerHTML={{ __html: clean(p.content) }} />
       {(p.sources || []).length > 0 && <section style={{ marginTop: 28, maxWidth: 760 }}><h2 style={{ fontSize: 20 }}>Sources</h2><ul>{p.sources.map((x) => <li key={x.url}><a href={x.url} target="_blank" rel="noopener nofollow noreferrer">{x.title || x.url}</a></li>)}</ul></section>}
       {p.image_credit && <p className="small muted" style={{ maxWidth: 760 }}>Cover: {p.image_credit}</p>}
-      {p.author_bio && <div className="box" style={{ marginTop: 28, maxWidth: 760 }}><div className="small muted" style={{ fontWeight: 600, textTransform: 'uppercase', letterSpacing: '.06em' }}>About the author</div><p style={{ margin: '6px 0 0' }}><b>{p.author || 'The Korrect Cars team'}</b>: {p.author_bio}</p></div>}
+      {p.author_bio && <div className="box" style={{ marginTop: 28, maxWidth: 760 }}><div className="small muted" style={{ fontWeight: 600, textTransform: 'uppercase', letterSpacing: '.06em' }}>About the author</div><p style={{ margin: '6px 0 0' }}><b>{p.author || 'The Korrect Cars team'}</b>: <Linked text={p.author_bio} /></p></div>}
       <div className="box" style={{ marginTop: 32, maxWidth: 760, display: 'flex', justifyContent: 'space-between', gap: 16, alignItems: 'center', flexWrap: 'wrap' }}>
         <div><b>Looking for a car?</b><div className="muted small">See cars from dealers and private sellers, each listed with its VIN. A badge shows who we have checked.</div></div>
         <div style={{ display: 'flex', gap: 10 }}><Link to="/cars" className="btn btn-red btn-sm">Browse cars</Link></div>
@@ -82,6 +92,7 @@ export function Page({ slug }) {
   if (error) return <ErrorBox error={error} />;
   const html = clean(data.page.content).replace(/^\s*<h1>[\s\S]*?<\/h1>/i, '');
   return <div className="wrap sec-sm"><h1>{data.page.title}</h1><div className="prose" dangerouslySetInnerHTML={{ __html: html }} />
+    {slug === 'about-us' && <BusinessDetails cfg={cfg} />}
     {slug === 'privacy-policy' && cfg && cfg.marketplace && <div className="prose"><h2>{PRIVACY_MARKETPLACE.h1}</h2><p>{PRIVACY_MARKETPLACE.lead}</p><CopySections page={PRIVACY_MARKETPLACE} /></div>}</div>;
 }
 
@@ -123,13 +134,14 @@ export function Contact() {
         <aside className="side">
           <div className="box">
             <h3>About a car</h3>
-            <p className="small">Contact the dealer selling it: their WhatsApp and phone are on the car's page.</p>
+            <p className="small">Contact the seller: their WhatsApp and phone are on the car's page.</p>
             <h3 style={{ marginTop: 20 }}>About the site, your account or Pay Small Small</h3>
-            <ContactUs className="btn btn-dark btn-block">Korrect Cars developers' contacts</ContactUs>
+            <ContactUs className="btn btn-dark btn-block">Contact Korrect Cars</ContactUs>
             <h3 style={{ marginTop: 20 }}>Email</h3>
             <a href={'mailto:' + email}>{email}</a>
             <dl className="facts"><dt>Open</dt><dd>{(cfg && cfg.hours) || 'Mon–Sat, 8am – 6pm'}</dd><dt>Viewings</dt><dd>By appointment</dd><dt>Delivery</dt><dd>Anywhere in Nigeria</dd></dl>
           </div>
+          {cfg && businessLines(cfg).length > 0 && <div className="box" style={{ marginTop: 16 }}><BusinessDetails cfg={cfg} /></div>}
           <div className="note-warn" role="note" style={{ marginTop: 16 }}><b>Stay safe.</b> {CONTACT.sections.find((x) => x.h2 === 'Stay safe').p[0]}</div>
         </aside>
       </div>

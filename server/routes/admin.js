@@ -298,6 +298,7 @@ r.put('/posts/:id', contentTeam, validate('post'), async (req, res) => {
   const before = await one('SELECT id, slug, status FROM posts WHERE id = ?', [req.params.id]);
   if (!before) return res.status(404).json({ error: 'Not found' });
   const v = postValues(req.valid);
+  if (before.status === 'published' && (NOTE.test(String(v.content || '')) || NOTE.test(String(v.excerpt || '')))) return res.status(400).json({ error: noteError });
   // A live guide keeps its web address (links and Google rankings point at it)
   if (before.status === 'draft' && req.valid.slug && req.valid.slug !== before.slug) v.slug = await uniqueSlug(req.valid.slug, before.id);
   const cols = Object.keys(v);
@@ -308,9 +309,14 @@ r.put('/posts/:id', contentTeam, validate('post'), async (req, res) => {
   res.json({ post });
 });
 
+// Writer's notes such as "[OUR INPUT: ...]" must never reach readers (AdSense flagged them as unfinished pages, Jan 2027)
+const NOTE = /\[(OUR INPUT|TODO|ADD|INSERT|TBC)\b[^\]]*\]/i;
+const noteError = 'Replace or delete the [OUR INPUT: ...] note before this guide can be live.';
+
 // What still stops a draft going live (shown as the "Before you publish" list)
 function publishProblems(p) {
   const out = [];
+  if (NOTE.test(String(p.content || '')) || NOTE.test(String(p.excerpt || ''))) out.push('Replace or delete the [OUR INPUT: ...] notes');
   if (!p.image) out.push('Add a cover');
   if (!p.excerpt || p.excerpt.trim().length < 40) out.push('Write an excerpt of at least 40 characters');
   if (!(p.sources || []).length) out.push('Add at least one source');
@@ -329,6 +335,7 @@ r.post('/posts/:id/status', contentTeam, async (req, res) => {
     if (problems.length) return res.status(400).json({ error: 'Not ready to publish: ' + problems.join('; ') + '.', problems });
     await q("UPDATE posts SET status = 'published', published_at = NOW(), updated_at = NOW() WHERE id = ?", [p.id]);
   } else {
+    if (status === 'published' && (NOTE.test(String(p.content || '')) || NOTE.test(String(p.excerpt || '')))) return res.status(400).json({ error: noteError });
     await q('UPDATE posts SET status = ? WHERE id = ?', [status, p.id]);
   }
   seo.notify([`/blog/${p.slug}`, '/blog']);

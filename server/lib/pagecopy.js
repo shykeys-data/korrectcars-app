@@ -77,7 +77,7 @@ const VIN = {
       'On the car\'s papers: customs papers, vehicle licence and insurance certificate'
     ] },
     { h2: 'What this check shows', p: ['How the car left the factory: year, make, model, trim, body, engine, fuel, drive and the country it was built in. The details come from the US government\'s NHTSA database, which covers most cars built for the US market, and that includes most tokunbo cars in Nigeria.'] },
-    { h2: 'What it does not show', p: ['Accidents, flood damage, auction records or past mileage. Those need a paid history report. Every car Korrect Cars sells is inspected and its VIN history checked before we list it.'] },
+    { h2: 'What it does not show', p: ['Accidents, flood damage, auction records or past mileage. Those need a paid history report. Cars Korrect Cars sells itself are inspected before we list them; for any other car, ask the seller for a history report before you pay.'] },
     { h2: 'Questions', faq: [
       ['Is the VIN check free?', 'Yes. It is free and you do not need an account.'],
       ['Why does my VIN show no details?', 'Cars built for Europe, Asia or the Middle East are often missing from the US database. Check the VIN for typos first: it never uses the letters I, O or Q.'],
@@ -199,8 +199,25 @@ function settingsFaq(st) {
   ];
   if (st.inspectionPromise) out.push(['What does the Korrect Cars inspection cover?', st.inspectionPromise]);
   if (st.returnsPolicy) out.push(['Can I return a car after I buy it?', st.returnsPolicy]);
-  if (st.cacNumber) out.push(['Is Korrect Cars a registered business?', `Yes. Korrect Cars is registered with the Corporate Affairs Commission (CAC), number ${st.cacNumber}.`]);
+  if (st.cacNumber) out.push(['Is Korrect Cars a registered business?', `Yes. ${st.legalName ? `Korrect Cars is run by ${st.legalName}, registered` : 'Korrect Cars is registered'} with the Corporate Affairs Commission (CAC), number ${st.cacNumber}${st.businessAddress ? `, at ${st.businessAddress}` : ''}.`]);
   return out.filter(([q]) => st.swap || !/swap/i.test(q));
 }
 
-module.exports = { GUIDES, CONTACT, SWAP, VIN, MARKET, SELLERS, PRIVACY_MARKETPLACE, BOOSTS, JOIN, settingsFaq };
+// Who is behind the site (audit, Jan 2027): only the details staff have filled in, in one place for every page
+function businessLines(st) {
+  return [['Registered name', st.legalName], ['CAC number', st.cacNumber], ['Address', st.businessAddress], ['Run by', st.runBy]].filter(([, v]) => v);
+}
+// Website names in plain text (meetoluwaseyi.com) become links: [{ t }, { t, url }, ...]
+const SITE = /\b((?:[a-z0-9-]+\.)+(?:com\.ng|com|ng))\b/gi;
+function siteParts(text) {
+  const s = String(text || ''); const out = []; let last = 0;
+  for (const m of s.matchAll(SITE)) {
+    if (m.index > last) out.push({ t: s.slice(last, m.index) });
+    out.push({ t: m[1], url: 'https://' + m[1] }); last = m.index + m[1].length;
+  }
+  if (last < s.length) out.push({ t: s.slice(last) });
+  return out;
+}
+const businessSentence = (st) => (st.legalName ? `Korrect Cars is run by ${st.legalName}${st.cacNumber ? ` (CAC ${st.cacNumber})` : ''}${st.businessAddress ? `, ${st.businessAddress}` : ''}.` : '');
+
+module.exports = { businessLines, businessSentence, siteParts, GUIDES, CONTACT, SWAP, VIN, MARKET, SELLERS, PRIVACY_MARKETPLACE, BOOSTS, JOIN, settingsFaq };

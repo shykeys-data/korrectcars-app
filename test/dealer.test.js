@@ -943,10 +943,9 @@ test('brand pages show live figures; city links appear only when stock is in 2+ 
   html = await ab.text();
   assert.match(html, /<h1>Toyota for sale in Abuja<\/h1>/);
   assert.match(html, /<title>Toyota for Sale in Abuja/);
-  // One car (under hubs.MIN_ADS): the page is offered to Google but carries no ads
-  assert.doesNotMatch(html, /<meta name="robots"/);
-  assert.match(html, /<link rel="canonical" href="[^"]*\/cars\/toyota\/abuja-fct">/);
-  assert.doesNotMatch(html, /pagead2\.googlesyndication/, 'no ads on pages with under 3 cars');
+  // One car is too thin for Google (hubs.MIN_INDEX): visitors see the page, search engines are told not to index it
+  assert.match(html, /<meta name="robots" content="noindex, follow">/);
+  assert.doesNotMatch(html, /pagead2\.googlesyndication/, 'no ads on thin pages');
   // A model's city page; a state with no Toyota redirects to the brand; a made-up place is not found
   const model = toy[0].model.toLowerCase().replace(/[^a-z0-9]+/g, '-');
   assert.strictEqual((await fetch(`${B}/cars/toyota/${model}/abuja-fct`)).status, 200);
@@ -955,8 +954,8 @@ test('brand pages show live figures; city links appear only when stock is in 2+ 
   assert.strictEqual(new URL(empty.headers.get('location'), B).pathname, '/cars/toyota');
   assert.strictEqual((await fetch(B + '/cars/toyota/atlantis')).status, 404);
   const map = await (await fetch(B + '/sitemap.xml')).text();
-  assert.match(map, /\/cars\/toyota\/abuja-fct</, 'a city with 1 car for sale is in the sitemap');
-  assert.strictEqual(/\/cars\/toyota\/lagos</.test(map), toy.length - 1 >= 1, 'Lagos is listed with 1 or more cars');
+  assert.doesNotMatch(map, /\/cars\/toyota\/abuja-fct</, 'a city with under 3 cars stays out of the sitemap');
+  assert.strictEqual(/\/cars\/toyota\/lagos</.test(map), toy.length - 1 >= 3, 'Lagos is listed only with 3 or more cars');
   const d2 = sqlite(); d2.prepare("UPDATE cars SET state = NULL, lga = NULL WHERE make = 'Toyota'").run(); d2.prepare('UPDATE cars SET state = ?, lga = ? WHERE id = ?').run(was.state, was.lga, toy[0].id); d2.close(); await fresh();
 });
 
@@ -1124,4 +1123,49 @@ test('car lots: a dealer adds lots; cars take the lot\'s place and number; team 
   // At most 10 lots
   for (let i = 0; i < 9; i++) await add({ name: 'Lot ' + i, state: 'Lagos', lga: 'Ikeja', address: `${i + 10} Long Street, Ikeja` });
   assert.strictEqual((await add({ name: 'One too many', state: 'Lagos', lga: 'Ikeja', address: '99 Long Street' })).status, 400);
+});
+
+test('AdSense audit (Jan 2027): [OUR INPUT] notes block publishing; Pay Small Small only from the minimum; business details once set', async () => {
+  const totp = require('../server/lib/totp');
+  await call('POST', '/api/auth/register', { body: { name: 'Audit Admin', email: 'admin4@example.com', phone: '08012340078', password: 'testpass123' } });
+  const d = sqlite(); d.prepare("UPDATE users SET email_verified = 1 WHERE email = 'admin4@example.com'").run(); d.close();
+  execFileSync(process.execPath, [path.join(ROOT, 'server/tools-make-staff.js'), 'admin4@example.com', 'admin'], { env: ENV, stdio: 'pipe' });
+  let admin = (await call('POST', '/api/auth/login', { body: { email: 'admin4@example.com', password: 'testpass123' } })).cookie;
+  const s = await call('POST', '/api/auth/2fa/setup', { cookie: admin });
+  admin = (await call('POST', '/api/auth/2fa/enable', { cookie: admin, body: { code: totp.hotp(s.json.secret, Math.floor(Date.now() / 30000)) } })).cookie;
+
+  // A writer's note stops a guide going live, and cannot be added back to a live guide
+  const words = Array(320).fill('tokunbo').join(' ');
+  const base = { title: 'Audit note test guide', category: 'News', excerpt: 'An excerpt long enough to pass the forty character rule for guides.', ownInput: 'What we saw at our own inspections.', sources: [{ title: 'Source', url: 'https://example.com/a' }] };
+  const made = await call('POST', '/api/admin/posts', { cookie: admin, body: { ...base, content: `<p>${words}</p><p>[OUR INPUT: e.g. what we paid]</p>` } });
+  assert.strictEqual(made.status, 201, JSON.stringify(made.json));
+  const id = made.json.post.id;
+  const d2 = sqlite(); d2.prepare("UPDATE posts SET image = '/uploads/test-cover.jpg' WHERE id = ?").run(id); d2.close();
+  const blocked = await call('POST', `/api/admin/posts/${id}/status`, { cookie: admin, body: { status: 'published' } });
+  assert.strictEqual(blocked.status, 400);
+  assert.ok(blocked.json.problems.some((x) => /OUR INPUT/.test(x)), JSON.stringify(blocked.json));
+  assert.strictEqual((await call('PUT', `/api/admin/posts/${id}`, { cookie: admin, body: { ...base, content: `<p>${words}</p>` } })).status, 200);
+  assert.strictEqual((await call('POST', `/api/admin/posts/${id}/status`, { cookie: admin, body: { status: 'published' } })).status, 200);
+  const again = await call('PUT', `/api/admin/posts/${id}`, { cookie: admin, body: { ...base, content: `<p>${words}</p><p>[OUR INPUT: figure]</p>` } });
+  assert.strictEqual(again.status, 400, 'a live guide cannot take a note back');
+
+  // A car under the Pay Small Small minimum (₦7m) shows no plan on its page and is left off the Pay Small Small page
+  const fresh = () => call('POST', '/api/enquiries', { body: {} });
+  const d3 = sqlite(); const car = d3.prepare("SELECT id, slug, price FROM cars WHERE status = 'available' AND price > 0 ORDER BY id LIMIT 1").get();
+  d3.prepare('UPDATE cars SET price = 3500000 WHERE id = ?').run(car.id); d3.close();
+  await fresh();
+  const carHtml = await (await fetch(`${B}/cars/${car.slug}`)).text();
+  assert.doesNotMatch(carHtml, /Pay small small for this/);
+  const pss = await (await fetch(`${B}/pay-small-small`)).text();
+  assert.match(pss, /Pay Small Small is for cars from ₦7,000,000/);
+  assert.doesNotMatch(pss, new RegExp(`href="/cars/${car.slug}"`), 'a ₦3.5m car is not listed');
+  const d4 = sqlite(); d4.prepare('UPDATE cars SET price = ? WHERE id = ?').run(car.price, car.id); d4.close(); await fresh();
+
+  // Who runs the site shows on About, Contact and in the footer once staff fill it in
+  const biz = { legalName: 'Test Marketplace', cacNumber: 'BN 1234567', businessAddress: '1 Test Street, Lagos', runBy: 'Ada Test' };
+  assert.strictEqual((await call('PUT', '/api/admin/settings', { cookie: admin, body: biz })).status, 200);
+  const contact = await (await fetch(B + '/contact')).text();
+  assert.match(contact, /Who runs Korrect Cars/);
+  assert.match(contact, /Korrect Cars is run by Test Marketplace \(CAC BN 1234567\), 1 Test Street, Lagos\./);
+  assert.strictEqual((await call('PUT', '/api/admin/settings', { cookie: admin, body: { legalName: '', cacNumber: '', businessAddress: '', runBy: '' } })).status, 200);
 });
