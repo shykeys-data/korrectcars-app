@@ -2,6 +2,7 @@
 import React, { useState, useEffect } from 'react';
 import { Link, useRouter, useApp, waLink, api, booted } from '../lib/core.jsx';
 import { useCanInstall, openInstall } from './InstallApp.jsx';
+import { businessSentence } from '../../../server/lib/pagecopy.js';
 
 // Dealers have a dealer page; people selling their own car have a seller page
 const sellerPage = (u) => (u.dealer && u.dealer.kind === 'personal' ? 'My seller page' : 'My dealer page');
@@ -62,9 +63,9 @@ export function Footer() {
             <ul><li><Link to="/about-us">About us</Link></li><li><Link to="/blog">Guides</Link></li><li><Link to="/faqs">FAQs</Link></li><li><Link to="/privacy-policy">Privacy policy</Link></li><li><Link to="/terms-and-conditions">Terms and conditions</Link></li></ul>
           </div>
           <div id="footer-contact">
-            <h2 className="foot-h">Korrect Cars developers</h2>
+            <h2 className="foot-h">Contact Korrect Cars</h2>
             <ul>
-              <li>We build and run this site. For questions about the site, your account or Pay Small Small{swapOn(cfg) ? ', or Korrect Swap' : ''}. For a car, contact the dealer on its page.</li>
+              <li>For questions about the site, your account or Pay Small Small{swapOn(cfg) ? ', or Korrect Swap' : ''}. For a car, contact the seller on its page.</li>
               {phones.map((p) => <li key={p}><a href={'tel:' + p.replace(/\s/g, '')}>{p}</a></li>)}
               <li><a href={waLink(cfg, 'Hello Korrect Cars, ')} target="_blank" rel="noopener noreferrer">WhatsApp us</a></li>
               <li><a href={'mailto:' + email}>{email}</a></li>
@@ -74,10 +75,10 @@ export function Footer() {
         </div>
         <p className="small" style={{ marginTop: 28, color: '#9AA0AB' }}>Safety: see the car and check its papers before any money changes hands. Pay a dealer only into their business account, and a private seller only into an account in their own name. Never pay a deposit to hold a car you have not seen. Korrect Cars will never ask you to pay into a personal account.</p>
         <div className="legal">
-          <span>© 2026{new Date().getFullYear() > 2026 ? '–' + new Date().getFullYear() : ''} Korrect Cars. All rights reserved.{cfg && cfg.cacNumber ? ` CAC registration ${cfg.cacNumber}.` : ''}</span>
+          <span>© 2026{new Date().getFullYear() > 2026 ? '–' + new Date().getFullYear() : ''} Korrect Cars. All rights reserved. {(cfg && businessSentence(cfg)) || (cfg && cfg.cacNumber ? `CAC registration ${cfg.cacNumber}.` : '')}</span>
           <button type="button" className="linkbtn" onClick={() => window.dispatchEvent(new Event('kc-cookies'))}>Cookie choices</button>
           <a href={`https://www.instagram.com/${ig}/`} target="_blank" rel="noopener noreferrer">Instagram @{ig}</a>
-          <span className="credit">Developed by <a href="https://www.youkay.com.ng" target="_blank" rel="noopener">YouKay Media</a> · <a href="https://www.meetoluwaseyi.com" target="_blank" rel="noopener">Meet Oluwaseyi</a></span>
+          <span className="credit">Developed by <a href="https://youkaymedia.com.ng" target="_blank" rel="noopener">YouKay Media</a> · <a href="https://www.meetoluwaseyi.com" target="_blank" rel="noopener">Meet Oluwaseyi</a></span>
         </div>
       </div>
     </footer>

@@ -23,11 +23,9 @@ export function PaySmallSmall() {
   const names = String((cfg && cfg.bankPartner) || '').split(',').map((x) => x.trim()).filter(Boolean);
   const partner = names.length ? `our credit partners (${names.join(', ')})` : 'our credit partners';
   const list = useApi('/cars?limit=all');
-  // The car list starts at the calculator minimum (₦7m by default, staff setting). A car the buyer came from
-  // (?car= from its own page) stays in the list even if it is cheaper: car pages are not limited.
+  // The car list starts at the Pay Small Small minimum (₦7m by default, staff setting), as on every page (Jan 2027)
   const minPrice = bnplMinPrice(cfg);
-  const fromCar = query.get('car') || '';
-  const cars = ((list.data && list.data.cars) || []).filter((c) => c.status === 'available' && (Number(c.price) >= minPrice || c.slug === fromCar));
+  const cars = ((list.data && list.data.cars) || []).filter((c) => c.status === 'available' && Number(c.price) >= minPrice);
   const [slug, setSlug] = useState(query.get('car') || '');
   const [custom, setCustom] = useState(Number(query.get('price')) || 10000000);
   const [pct, setPct] = useState(Math.max(b.minDeposit, Number(query.get('deposit')) || b.minDeposit));

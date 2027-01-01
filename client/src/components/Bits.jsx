@@ -1,7 +1,7 @@
 // Small shared pieces: CarCard (car tile in every list), BnplCalc (Pay Small Small estimate), EnquiryForm,
 // Loading (skeleton cards), ErrorBox and Modal.
 import React, { useState } from 'react';
-import { Link, naira, hasPrice, priceText, bnpl, bnplMax, bnplMinPrice, isNewCar, bnplFrom, useApp, api, firstPhoto, waLink, useLocalList, sellerWa, sellerName, rs, srcset, waTap } from '../lib/core.jsx';
+import { Link, naira, hasPrice, priceText, bnpl, bnplMax, bnplMinPrice, isNewCar, bnplFrom, bnplOk, useApp, api, firstPhoto, waLink, useLocalList, sellerWa, sellerName, rs, srcset, waTap } from '../lib/core.jsx';
 import { useQV } from './QuickView.jsx';
 
 // Every card shows the state the car is in (the seller's state; Korrect Cars' own stock is in Lagos)
@@ -30,7 +30,7 @@ export function CarCard({ car }) {
           <div className="seller-line"><SellerBadge type={car.seller_type} /></div>
           <div className="meta">{[car.body, /^to be confirmed$/i.test(String(car.mileage || '').trim()) ? 'Mileage TBC' : car.mileage, car.transmission && car.transmission.replace(/-Speed/i, '-spd')].filter(Boolean).slice(0, 2).concat(carState(car)).map((m) => <span key={m}>{m}</span>)}</div>
           <div className="price">{priceText(car)}{hasPrice(car) && car.old_price && !sold ? <span className="old">{naira(car.old_price)}</span> : null}</div>
-          {!sold && hasPrice(car) && <div className="monthly">Pay small small from about <b>{naira(plan.monthly)}/mo</b></div>}
+          {!sold && hasPrice(car) && bnplOk(car.price, cfg) && <div className="monthly">Pay small small from about <b>{naira(plan.monthly)}/mo</b></div>}
         </div>
       </Link>
       {qv && <button type="button" className="qv-btn" aria-label={`Quick view ${car.title}`} onClick={(e) => { e.preventDefault(); e.stopPropagation(); qv.open(car, cardRef.current, window.matchMedia('(hover: hover) and (pointer: fine)').matches ? 'pop' : 'sheet'); }}>

@@ -1,7 +1,7 @@
 // One car's page: photos, price, Pay Small Small estimate, inspection notes, enquiry form and similar cars.
 import React, { useState, useEffect } from 'react';
 import { placeOf } from '../../../server/lib/places.js';
-import { Link, useRouter, useApi, useApp, useTitle, naira, hasPrice, priceText, waLink, slugify, useLocalList, sellerWa, sellerPhone, sellerName, bnpl, bnplFrom, rs, srcset, api, rememberViewed, waTap } from '../lib/core.jsx';
+import { Link, useRouter, useApi, useApp, useTitle, naira, hasPrice, priceText, waLink, slugify, useLocalList, sellerWa, sellerPhone, sellerName, bnpl, bnplFrom, bnplOk, bnplMinPrice, rs, srcset, api, rememberViewed, waTap } from '../lib/core.jsx';
 import { CarCard, BnplCalc, EnquiryForm, Loading, ErrorBox, Modal, SellerBadge, SELLER_TYPES } from '../components/Bits.jsx';
 
 
@@ -76,20 +76,20 @@ export function CarDetail({ slug }) {
             {car.info && car.info.length > 0 && <ul>{car.info.map((x) => <li key={x}>{x}</li>)}</ul>}</div>}
           {tab === 'specs' && <table className="specs"><tbody>{spec.concat(tech.filter((r) => !spec.some((s) => s[0].toLowerCase() === String(r[0]).toLowerCase()))).map(([k, v]) => <tr key={k}><td>{k}</td><td>{v}</td></tr>)}</tbody></table>}
           {tab === 'features' && (car.features && car.features.length ? <ul className="feat">{car.features.map((x) => <li key={x}>{x}</li>)}</ul> : <p className="muted">Ask us on WhatsApp for the full feature list.</p>)}
-          {tab === 'bnpl' && (!hasPrice(car) && !sold ? <p className="muted">The seller gives this car's price on request. Ask on WhatsApp, then we can work out Pay Small Small with you.</p> : sold ? <p className="muted">This car is sold. Pick another car to see Pay Small Small options.</p> : <BnplCalc price={Number(car.price)} carTitle={car.title} carSlug={car.slug} condition={car.car_condition} />)}
+          {tab === 'bnpl' && (!hasPrice(car) && !sold ? <p className="muted">The seller gives this car's price on request. Ask on WhatsApp, then we can work out Pay Small Small with you.</p> : sold ? <p className="muted">This car is sold. Pick another car to see Pay Small Small options.</p> : !bnplOk(car.price, cfg) ? <p className="muted">Pay Small Small is for cars from {naira(bnplMinPrice(cfg))}. This car is below that, so it is sold for the full price.</p> : <BnplCalc price={Number(car.price)} carTitle={car.title} carSlug={car.slug} condition={car.car_condition} />)}
           <InspectionNotes ins={car.inspection} />
         </div>
         <aside className="side">
           <div className="box">
             <div className="disp" style={{ fontSize: hasPrice(car) ? 46 : 36 }}>{priceText(car)}</div>
             {hasPrice(car) && car.old_price && !sold ? <div className="muted">Was <s>{naira(car.old_price)}</s></div> : null}
-            {sold ? <div className="tag tag-grey" style={{ marginTop: 8 }}>Sold</div> : !hasPrice(car) ? <div className="small muted" style={{ marginTop: 6 }}>Call or WhatsApp for the price</div> : <div className="small" style={{ color: 'var(--ok)', fontWeight: 600, marginTop: 6 }}>Pay small small from about {naira(bnplFrom(Number(car.price), cfg).monthly)}/month (estimate)</div>}
+            {sold ? <div className="tag tag-grey" style={{ marginTop: 8 }}>Sold</div> : !hasPrice(car) ? <div className="small muted" style={{ marginTop: 6 }}>Call or WhatsApp for the price</div> : !bnplOk(car.price, cfg) ? null : <div className="small" style={{ color: 'var(--ok)', fontWeight: 600, marginTop: 6 }}>Pay small small from about {naira(bnplFrom(Number(car.price), cfg).monthly)}/month (estimate)</div>}
             <div style={{ display: 'grid', gap: 10, marginTop: 16 }}>
               <a className="btn btn-wa" href={sellerWa(car, cfg, wa)} target="_blank" rel="noopener noreferrer" onClick={() => waTap(car, 'page')}>Chat on WhatsApp</a>
               {!sold && <>
                 <button className="btn btn-red" onClick={() => setModal('viewing')}>Book a viewing</button>
                 <button className="btn btn-line" onClick={() => setModal('offer')}>Make an offer</button>
-                <button className="btn btn-line" onClick={() => setTab('bnpl')}>Pay small small</button>
+                {bnplOk(car.price, cfg) && <button className="btn btn-line" onClick={() => setTab('bnpl')}>Pay small small</button>}
               </>}
               {sellerPhone(car, cfg) && <a className="btn btn-dark" href={'tel:' + sellerPhone(car, cfg).replace(/\s/g, '')}>Call {car.seller || 'the seller'}: {sellerPhone(car, cfg)}</a>}
               <button className={'btn ' + (saved.has(car.id) ? 'btn-saved' : 'btn-line')} aria-pressed={saved.has(car.id)} onClick={() => saved.toggle(car.id)}>{saved.has(car.id) ? 'Saved ✓' : 'Save this car'}</button>

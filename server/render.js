@@ -32,7 +32,7 @@ function ssrFrame(body, isAdmin) {
     + `<main id="main" class="ssr-main">${body}</main>`
     + `<footer class="ssr-foot"><p><b>Korrect Cars</b> · Online car dealer for all of Nigeria, based in Lagos ·${esc(st.hours || config.hours)}</p><p><a href="${wa}">WhatsApp</a> · <a href="tel:${esc(phone.replace(/\s/g, ''))}">${esc(phone)}</a> · <a href="mailto:${esc(st.email || config.email)}">${esc(st.email || config.email)}</a></p>`
     + `<p><a href="/about-us">About us</a> · <a href="/faqs">FAQs</a> · <a href="/blog">Guides</a> · <a href="/vin-check">Free VIN check</a> · <a href="/privacy-policy">Privacy policy</a> · <a href="/terms-and-conditions">Terms</a></p>`
-    + `<p>© 2026${new Date().getFullYear() > 2026 ? '–' + new Date().getFullYear() : ''} Korrect Cars. All rights reserved.${st.cacNumber ? ` CAC registration ${esc(st.cacNumber)}.` : ''} Developed by <a href="https://www.youkay.com.ng" target="_blank" rel="noopener">YouKay Media</a> · <a href="https://www.meetoluwaseyi.com" target="_blank" rel="noopener">Meet Oluwaseyi</a></p>`
+    + `<p>© 2026${new Date().getFullYear() > 2026 ? '–' + new Date().getFullYear() : ''} Korrect Cars. All rights reserved. ${esc(copy.businessSentence(st) || (st.cacNumber ? `CAC registration ${st.cacNumber}.` : ''))} Developed by <a href="https://youkaymedia.com.ng" target="_blank" rel="noopener">YouKay Media</a> · <a href="https://www.meetoluwaseyi.com" target="_blank" rel="noopener">Meet Oluwaseyi</a></p>`
     + '</footer></div>';
 }
 
@@ -152,14 +152,17 @@ function orgLd() {
     '@context': 'https://schema.org', '@type': 'AutoDealer', '@id': config.siteUrl + '/#dealer', name: 'Korrect Cars', url: config.siteUrl + '/',
     logo: config.siteUrl + '/img/logo.svg', image: config.siteUrl + DEFAULT.image, email: st.email, telephone: st.phones,
     description: require('./lib/settings').current().marketplace
-      ? 'Car marketplace and online car dealer for all of Nigeria, based in Lagos. Korrect Cars sells its own inspected, VIN-verified tokunbo cars and lists cars from car dealers whose CAC registration it has checked and from people selling their own car (each listing shows whether the seller was checked). One live listing per VIN. Pay Small Small through credit partners and delivery anywhere in Nigeria.'
-      : 'Online car dealer based in Lagos selling inspected, VIN-verified tokunbo and foreign-used cars, with Pay Small Small through credit partners and delivery anywhere in Nigeria.',
-    areaServed: [{ '@type': 'City', name: 'Lagos' }, { '@type': 'Country', name: 'Nigeria' }], address: { '@type': 'PostalAddress', addressLocality: 'Lagos', addressCountry: 'NG' },
+      ? 'Car marketplace and online car dealer for all of Nigeria, based in Lagos. Korrect Cars sells its own inspected tokunbo cars and lists cars from car dealers whose CAC registration it has checked and from people selling their own car (each listing shows whether the seller was checked). One live listing per VIN. Pay Small Small through credit partners and delivery anywhere in Nigeria.'
+      : 'Online car dealer based in Lagos selling its own inspected tokunbo and foreign-used cars, with Pay Small Small through credit partners and delivery anywhere in Nigeria.',
+    areaServed: [{ '@type': 'City', name: 'Lagos' }, { '@type': 'Country', name: 'Nigeria' }], address: { '@type': 'PostalAddress', ...(st.businessAddress ? { streetAddress: st.businessAddress } : {}), addressLocality: 'Lagos', addressCountry: 'NG' }, ...(st.legalName ? { legalName: st.legalName } : {}),
     openingHoursSpecification: [{ '@type': 'OpeningHoursSpecification', dayOfWeek: config.hoursSpec.days, opens: config.hoursSpec.opens, closes: config.hoursSpec.closes }],
     sameAs: st.instagram ? [`https://www.instagram.com/${st.instagram}/`] : [],
     ...(st.cacNumber ? { identifier: { '@type': 'PropertyValue', propertyID: 'CAC registration number (Nigeria)', value: st.cacNumber } } : {})
   };
 }
+// The business behind the site, on About and Contact (only what staff have filled in)
+const linked = (text) => copy.siteParts(text).map((x) => (x.url ? `<a href="${esc(x.url)}" target="_blank" rel="noopener">${esc(x.t)}</a>` : esc(x.t))).join('');
+const bizHtml = (st) => { const rows = copy.businessLines(st); return rows.length ? `<h2>Who runs Korrect Cars</h2><dl class="facts">${rows.map(([k, v]) => `<dt>${esc(k)}</dt><dd>${linked(v)}</dd>`).join('')}</dl>` : ''; };
 const faqLd = (pairs) => ({ '@context': 'https://schema.org', '@type': 'FAQPage', mainEntity: pairs.map(([q, a]) => ({ '@type': 'Question', name: q, acceptedAnswer: { '@type': 'Answer', text: a } })) });
 const crumbsLd = (items) => ({ '@context': 'https://schema.org', '@type': 'BreadcrumbList', itemListElement: items.map(([name, url], i) => ({ '@type': 'ListItem', position: i + 1, name, item: config.siteUrl + url })) });
 const listLd = (cars) => ({ '@context': 'https://schema.org', '@type': 'ItemList', itemListElement: cars.filter((c) => c.status === 'available').slice(0, 30).map((c, i) => ({ '@type': 'ListItem', position: i + 1, url: `${config.siteUrl}/cars/${c.slug}`, name: c.title })) });
@@ -219,6 +222,9 @@ async function renderPage(req, nonce) {
   // Thin pages (a sold car, a hub under hubs.MIN_INDEX) stay out of search results and get no ads, but Google still follows their links.
   // noAds: a hub with fewer than hubs.MIN_ADS cars is offered to Google but carries no ads (AdSense thin content).
   let thin = false; let noAds = false; let known = isAdmin;
+  // Ads only on reading pages, guides and price guides (AdSense audit, Jan 2027): never on home, car lists, car pages,
+  // forms, sign-in, contact, policies or error pages. The AdSense account tag stays on every page for site checks.
+  const adsPage = /^\/(blog|car-prices)\/[a-z0-9-]+$/.test(p);
   const ld = [];
   let preload = '';
   const boot = { '/config': isAdmin ? { ...pub.publicConfig(), adminPath: config.adminPath } : pub.publicConfig(), '/auth/me': { user: req.user ? await pub.withDealer(pub.publicUser(req.user, req.mfa)) : null } };
@@ -238,7 +244,7 @@ async function renderPage(req, nonce) {
   }
   if (p === '/contact') {
     const st = require('./lib/settings').current();
-    body += `<h2>Contact details</h2><ul><li>WhatsApp: <a href="https://wa.me/${esc(st.whatsapp)}">+${esc(st.whatsapp)}</a></li>${st.phones.map((x) => `<li>Call: <a href="tel:${esc(x.replace(/\s/g, ''))}">${esc(x)}</a></li>`).join('')}<li>Email: <a href="mailto:${esc(st.email)}">${esc(st.email)}</a></li><li>Open: ${esc(st.hours)}. Viewings by appointment.</li></ul>`;
+    body += `<h2>Contact details</h2><ul><li>WhatsApp: <a href="https://wa.me/${esc(st.whatsapp)}">+${esc(st.whatsapp)}</a></li>${st.phones.map((x) => `<li>Call: <a href="tel:${esc(x.replace(/\s/g, ''))}">${esc(x)}</a></li>`).join('')}<li>Email: <a href="mailto:${esc(st.email)}">${esc(st.email)}</a></li><li>Open: ${esc(st.hours)}. Viewings by appointment.</li></ul>` + bizHtml(st);
     ld.push({ '@context': 'https://schema.org', '@type': 'ContactPage', url: meta.url, about: { '@id': config.siteUrl + '/#dealer' } });
   }
   if (p === '/car-market-today') {
@@ -276,9 +282,10 @@ async function renderPage(req, nonce) {
     if (p === '/cars') { ld.push(listLd(allCars)); body += `<h2>How much are the cars at Korrect Cars?</h2><p>${esc(priceAnswer('', allCars))}</p>`; }
   }
   if (p === '/pay-small-small') {
-    const avail = priced(allCars).filter((c) => c.status === 'available').sort((a, b) => a.price - b.price);
+    const minP = require('./lib/settings').current().bnpl.minPrice || 0;
+    const avail = priced(allCars).filter((c) => c.status === 'available' && Number(c.price) >= minP).sort((a, b) => a.price - b.price);
     const q = 'Which cars can I buy on Pay Small Small in Lagos?';
-    const a = avail.length ? `Every one of the ${avail.length} cars in stock at Korrect Cars can be bought on Pay Small Small, from about ${naira(monthlyFrom(avail))} a month (estimate: ${pub.bnplPlan(Number(avail[0].price), 0, 24).months} months, minimum deposit). Credit partners confirm the final terms, and we deliver anywhere in Nigeria.` : 'Chat with us on WhatsApp and we will find a car for your budget.';
+    const a = avail.length ? `Pay Small Small is for cars from ${naira(minP)}. ${avail.length} ${avail.length === 1 ? 'car' : 'cars'} in stock qualify, from about ${naira(monthlyFrom(avail))} a month (estimate: ${pub.bnplPlan(Number(avail[0].price), 0, 24).months} months, minimum deposit). Credit partners confirm the final terms, and we deliver anywhere in Nigeria.` : 'Chat with us on WhatsApp and we will find a car for your budget.';
     const faqs = pssFaq();
     ld.push(faqLd([[q, a], ...faqs]), listLd(avail));
     body += `<h2>${esc(q)}</h2><p>${esc(a)}</p><ul>` + avail.map((c) => { const pl = pub.bnplPlan(Number(c.price), 0, 24); return `<li><a href="/cars/${esc(c.slug)}">${esc(c.title)}</a>: ${esc(priceText(c))}, about ${esc(naira(pl.deposit))} deposit then ${esc(naira(pl.monthly))}/month for ${pl.months} months (total about ${esc(naira(pl.total))}, ${esc(naira(pl.extra))} more than cash)</li>`; }).join('') + '</ul>'
@@ -385,7 +392,7 @@ async function renderPage(req, nonce) {
       boot['/cars/' + rc.slug] = d;
       preload = preloadTag((car.photos || [])[0], '(max-width: 980px) 100vw, 62vw');
       // Pay Small Small estimate (same figures the car card shows: minimum deposit, 24 months)
-      const plan = car.status === 'sold' || !hasPrice(car) ? null : pub.bnplPlan(Number(car.price), 0, 24);
+      const plan = car.status === 'sold' || !hasPrice(car) || Number(car.price) < (require('./lib/settings').current().bnpl.minPrice || 0) ? null : pub.bnplPlan(Number(car.price), 0, 24);
       // Every car's search description leads with its price and Pay Small Small figure; old imported wording ("BNPL") is updated
       const extra = strip(car.seo_desc || car.description).replace(/\bBNPL\b/g, 'pay small small');
       const sold = car.status === 'sold';
@@ -439,12 +446,12 @@ async function renderPage(req, nonce) {
       const day = (x) => (x ? new Date(x).toISOString().slice(0, 10) : '');
       const pubDay = day(post.published_at); const updDay = day(post.updated_at);
       // Who wrote it and when, in plain text: search engines and AI assistants weigh both
-      body = `<article><h1>${esc(post.title)}</h1><p>By ${esc(by)}${pubDay ? ` · Published <time datetime="${pubDay}">${pubDay}</time>` : ''}${updDay && updDay !== pubDay ? ` · Updated <time datetime="${updDay}">${updDay}</time>` : ''}</p>${safeHtml(post.content)}${post.author_bio ? `<p><em>${esc(post.author_bio)}</em></p>` : ''}`
+      body = `<article><h1>${esc(post.title)}</h1><p>By ${esc(by)}${pubDay ? ` · Published <time datetime="${pubDay}">${pubDay}</time>` : ''}${updDay && updDay !== pubDay ? ` · Updated <time datetime="${updDay}">${updDay}</time>` : ''}</p>${safeHtml(post.content)}${post.author_bio ? `<p><em>${esc(by)}: ${linked(post.author_bio)}</em></p>` : ''}`
         + ((post.sources || []).length ? '<h2>Sources</h2><ul>' + post.sources.map((x) => `<li><a href="${esc(x.url)}" rel="noopener nofollow">${esc(x.title || x.url)}</a></li>`).join('') + '</ul>' : '')
         + (post.image_credit ? `<p>Cover: ${esc(post.image_credit)}</p>` : '') + '</article>';
       ld.push({ '@context': 'https://schema.org', '@type': 'BlogPosting', headline: post.title, datePublished: post.published_at, image: config.siteUrl + (post.image || DEFAULT.image),
         ...(post.updated_at ? { dateModified: post.updated_at } : {}),
-        author: post.author && !/korrect cars/i.test(post.author) ? { '@type': 'Person', name: post.author, worksFor: { '@id': config.siteUrl + '/#dealer' } } : { '@type': 'Organization', name: 'Korrect Cars', url: config.siteUrl + '/' }, publisher: { '@type': 'Organization', name: 'Korrect Cars', logo: { '@type': 'ImageObject', url: config.siteUrl + '/img/logo.svg' } }, mainEntityOfPage: meta.url });
+        author: copy.siteParts(post.author_bio).some((x) => x.url) ? { '@type': 'Organization', name: post.author || 'Korrect Cars', url: copy.siteParts(post.author_bio).find((x) => x.url).url, sameAs: copy.siteParts(post.author_bio).filter((x) => x.url).map((x) => x.url) } : post.author && !/korrect cars/i.test(post.author) ? { '@type': 'Person', name: post.author, worksFor: { '@id': config.siteUrl + '/#dealer' } } : { '@type': 'Organization', name: 'Korrect Cars', url: config.siteUrl + '/' }, publisher: { '@type': 'Organization', name: 'Korrect Cars', logo: { '@type': 'ImageObject', url: config.siteUrl + '/img/logo.svg' } }, mainEntityOfPage: meta.url });
     }
   }
   if (p === '/blog') {
@@ -472,6 +479,7 @@ async function renderPage(req, nonce) {
         if (pairs.length) { ld.push(faqLd(pairs)); body += pairs.map(([q, a]) => `<h2>${esc(q)}</h2><p>${esc(a)}</p>`).join(''); }
       } else {
         meta = { ...meta, title: `${page.title} | Korrect Cars`, desc: clip(strip(page.content), 160) }; body = `<h1>${esc(page.title)}</h1>${safeHtml(page.content)}`;
+        if (m[1] === 'about-us') body += bizHtml(require('./lib/settings').current());
         if (m[1] === 'privacy-policy' && require('./lib/settings').current().marketplace) body += `<h2>${esc(copy.PRIVACY_MARKETPLACE.h1)}</h2>` + copyHtml(copy.PRIVACY_MARKETPLACE, { h1: false });
       }
     }
@@ -560,8 +568,8 @@ async function renderPage(req, nonce) {
     // Analytics and ads load after the page has shown (first scroll, tap or key, or 3.5 s after load), so their
     // ~400 KB of scripts never slow the first view. Page views are queued in dataLayer until gtag arrives.
     // Cookie choice (Google Consent Mode): "Decline" on the cookie bar turns off analytics cookies and personalised ads
-    (config.gaId && !staff) || (config.adsenseClient && !noindex && !thin && !noAds) ? `<script nonce="${nonce}">window.dataLayer=window.dataLayer||[];function gtag(){dataLayer.push(arguments);}var kcC=null;try{kcC=localStorage.getItem('kc_consent');}catch(e){}var kcD=kcC==='no'?'denied':'granted';gtag('consent','default',{ad_storage:kcD,ad_user_data:kcD,ad_personalization:kcD,analytics_storage:kcD});${kcNpa}${config.gaId && !staff ? `gtag('js',new Date());gtag('config','${esc(config.gaId)}');` : ''}</script>` : '',
-    (config.gaId && !staff) || (config.adsenseClient && !noindex && !thin && !noAds) ? `<script nonce="${nonce}">(function(){var done=false,urls=${json([config.gaId && !staff ? 'https://www.googletagmanager.com/gtag/js?id=' + config.gaId : null, config.adsenseClient && !noindex && !thin && !noAds ? 'https://pagead2.googlesyndication.com/pagead/js/adsbygoogle.js?client=' + config.adsenseClient : null].filter(Boolean))};
+    (config.gaId && !staff) || (config.adsenseClient && !noindex && !thin && !noAds && adsPage) ? `<script nonce="${nonce}">window.dataLayer=window.dataLayer||[];function gtag(){dataLayer.push(arguments);}var kcC=null;try{kcC=localStorage.getItem('kc_consent');}catch(e){}var kcD=kcC==='no'?'denied':'granted';gtag('consent','default',{ad_storage:kcD,ad_user_data:kcD,ad_personalization:kcD,analytics_storage:kcD});${kcNpa}${config.gaId && !staff ? `gtag('js',new Date());gtag('config','${esc(config.gaId)}');` : ''}</script>` : '',
+    (config.gaId && !staff) || (config.adsenseClient && !noindex && !thin && !noAds && adsPage) ? `<script nonce="${nonce}">(function(){var done=false,urls=${json([config.gaId && !staff ? 'https://www.googletagmanager.com/gtag/js?id=' + config.gaId : null, config.adsenseClient && !noindex && !thin && !noAds ? 'https://pagead2.googlesyndication.com/pagead/js/adsbygoogle.js?client=' + config.adsenseClient : null].filter(Boolean))};
 function go(){if(done)return;done=true;urls.forEach(function(u){var s=document.createElement('script');s.async=true;s.src=u;if(/googlesyndication/.test(u))s.crossOrigin='anonymous';document.head.appendChild(s);});}
 ['scroll','pointerdown','keydown','touchstart'].forEach(function(e){addEventListener(e,go,{once:true,passive:true});});
 addEventListener('load',function(){setTimeout(go,3500);});})();</script>` : '',

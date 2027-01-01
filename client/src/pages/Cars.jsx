@@ -1,7 +1,7 @@
 // Cars for sale: the stock list with filters (make, model, year, body, budget, sort), saved searches and Compare.
 // The car page is in CarDetail.jsx and the Pay Small Small page in PaySmallSmall.jsx (re-exported below).
 import React, { useState, useEffect, useMemo } from 'react';
-import { Link, useRouter, useApi, useApp, useTitle, naira, hasPrice, priceText, priced, waLink, slugify, useLocalList, bnpl, bnplFrom, bnplMinPrice, firstPhoto, api, rs, track, beacon } from '../lib/core.jsx';
+import { Link, useRouter, useApi, useApp, useTitle, naira, hasPrice, priceText, priced, waLink, slugify, useLocalList, bnpl, bnplFrom, bnplMinPrice, bnplOk, firstPhoto, api, rs, track, beacon } from '../lib/core.jsx';
 import { CarCard, Loading, SellerBadge } from '../components/Bits.jsx';
 import { pages as categoryPages } from '../../../server/lib/categories.js';
 import { recommended } from '../lib/rank.js';
@@ -223,7 +223,7 @@ export function Inventory({ makeSlug, modelSlug, stateSlug, category }) {
             {avail.length > 0 && (
               <section className="box faq-box">
                 <h2 style={{ fontSize: 26 }}>{subject ? `How much is a ${subject} in Nigeria?` : category ? category.faq : 'How much are the cars at Korrect Cars in Nigeria?'}</h2>
-                <p style={{ marginBottom: 0 }}>The {avail.length} {subject ? subject + ' ' : ''}{avail.length === 1 ? 'car' : 'cars'} {category && !subject ? `in "${category.name}" ` : ''}in stock {lo === hi ? `costs ${naira(lo)}` : `cost from ${naira(lo)} to ${naira(hi)}`}. Every car is inspected and VIN-verified, and you can <Link to="/pay-small-small">pay small small through our credit partners</Link>.</p>
+                <p style={{ marginBottom: 0 }}>The {avail.length} {subject ? subject + ' ' : ''}{avail.length === 1 ? 'car' : 'cars'} {category && !subject ? `in "${category.name}" ` : ''}in stock {lo === hi ? `costs ${naira(lo)}` : `cost from ${naira(lo)} to ${naira(hi)}`}. Each car page says who is selling it and whether we checked them. Cars from {naira(bnplMinPrice(cfg))} can be bought on <Link to="/pay-small-small">Pay Small Small through our credit partners</Link>.</p>
               </section>
             )}
           </div>
@@ -356,7 +356,7 @@ export function Compare() {
   const list = useApi('/cars?limit=all');
   const ids = (query.get('ids') || cmp.list.join(',')).split(',').map(Number).filter(Boolean);
   const cars = ((list.data && list.data.cars) || []).filter((c) => ids.includes(c.id));
-  const rows = [['Price', (c) => priceText(c)], ['Pay small small (estimate)', (c) => (hasPrice(c) ? `about ${naira(bnplFrom(Number(c.price), cfg).monthly)}/mo` : 'Ask us')], ['Year', (c) => c.year], ['Body type', (c) => c.body], ['Mileage', (c) => c.mileage], ['Engine', (c) => c.engine], ['Transmission', (c) => c.transmission], ['Fuel', (c) => c.fuel], ['Colour', (c) => c.color], ['Status', (c) => (c.status === 'sold' ? 'Sold' : 'Available')]];
+  const rows = [['Price', (c) => priceText(c)], ['Pay small small (estimate)', (c) => (!hasPrice(c) ? 'Ask us' : bnplOk(c.price, cfg) ? `about ${naira(bnplFrom(Number(c.price), cfg).monthly)}/mo` : `Only from ${naira(bnplMinPrice(cfg))}`)], ['Year', (c) => c.year], ['Body type', (c) => c.body], ['Mileage', (c) => c.mileage], ['Engine', (c) => c.engine], ['Transmission', (c) => c.transmission], ['Fuel', (c) => c.fuel], ['Colour', (c) => c.color], ['Status', (c) => (c.status === 'sold' ? 'Sold' : 'Available')]];
   return (
     <div className="wrap sec-sm">
       <h1>Compare cars</h1>

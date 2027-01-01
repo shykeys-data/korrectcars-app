@@ -78,6 +78,8 @@ export function bnpl(price, depositPct, months, cfg, condition) {
 export const bnplFrom = (price, cfg) => bnpl(price, 0, 24, cfg);
 // Lowest car price the Pay Small Small calculator takes (staff setting, default ₦7,000,000)
 export const bnplMinPrice = (cfg) => { const n = Number(cfg && cfg.bnpl && cfg.bnpl.minPrice); return Number.isFinite(n) && n >= 0 ? n : 7000000; };
+// Pay Small Small applies only to cars priced at or above that minimum, on every page (Jan 2027)
+export const bnplOk = (price, cfg) => Number(price || 0) >= bnplMinPrice(cfg);
 
 // ---------- Router (history API) ----------
 const RouterCtx = createContext({ path: '/', query: new URLSearchParams(), go: () => {} });

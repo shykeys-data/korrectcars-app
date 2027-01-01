@@ -14,10 +14,13 @@ const FIELDS = {
   bnplMarkup: { type: 'number', label: 'Estimate: charge on balance %', min: 0, max: 100 },
   bnplMaxMonths: { type: 'number', label: 'Estimate: longest plan for brand-new cars (months)', min: 6, max: 96 },
   bnplUsedMaxMonths: { type: 'number', label: 'Estimate: longest plan for used cars, tokunbo and Nigerian used (months)', min: 6, max: 96 },
-  bnplMinPrice: { type: 'number', label: 'Calculator: lowest car price a buyer can enter or choose (₦)', min: 0, max: 1000000000 },
+  bnplMinPrice: { type: 'number', label: 'Pay Small Small: lowest car price (₦)', min: 0, max: 1000000000 },
   swapFeePct: { type: 'number', label: 'Swap fee %', min: 0, max: 20 },
   // Trust details buyers look for. Each shows on the site only once filled in (nothing is made up when empty).
+  legalName: { type: 'text', label: 'Registered business name (as on the CAC certificate)' },
   cacNumber: { type: 'text', label: 'CAC registration number (RC/BN), shown in the footer and FAQs' },
+  businessAddress: { type: 'text', label: 'Business address (optional; leave empty to keep it off the site)' },
+  runBy: { type: 'text', label: 'Who runs Korrect Cars (names or websites, shown on About and Contact)' },
   returnsPolicy: { type: 'longtext', label: 'Returns and after-sale policy (FAQs: "Can I return a car?")', max: 600 },
   inspectionPromise: { type: 'longtext', label: 'What the inspection covers and what you promise if it missed something (FAQs)', max: 600 },
   internalCodes: { type: 'list', label: 'Staff-only codes at the end of car titles, hidden from customers (comma separated, e.g. BF)' },
@@ -41,7 +44,7 @@ function current() {
     bankPartner: g('bankPartner', config.bankPartner),
     bnpl: { ...config.bnpl, minDeposit: num('bnplMinDeposit', config.bnpl.minDeposit), markup: num('bnplMarkup', config.bnpl.markup), maxMonths: num('bnplMaxMonths', config.bnpl.maxMonths), usedMaxMonths: num('bnplUsedMaxMonths', config.bnpl.usedMaxMonths), minPrice: num('bnplMinPrice', config.bnpl.minPrice) },
     swapFeePct: num('swapFeePct', config.swapFeePct),
-    cacNumber: String(g('cacNumber', '')).trim(), returnsPolicy: String(g('returnsPolicy', '')).trim(), inspectionPromise: String(g('inspectionPromise', '')).trim(),
+    legalName: String(g('legalName', '')).trim(), cacNumber: String(g('cacNumber', '')).trim(), businessAddress: String(g('businessAddress', '')).trim(), runBy: String(g('runBy', '')).trim(), returnsPolicy: String(g('returnsPolicy', '')).trim(), inspectionPromise: String(g('inspectionPromise', '')).trim(),
     aiTraining: g('aiTraining', 'allow') === 'block' ? 'block' : 'allow',
     // Swap is being tested on staging first: shown there by default, hidden on the live site until switched on
     internalCodes: String(g('internalCodes', 'BF')).split(',').map((x) => x.trim()).filter(Boolean),
